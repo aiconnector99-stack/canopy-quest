@@ -82,6 +82,9 @@
   #climb { display: flex; flex-direction: column; gap: 10px; margin-left: auto; margin-right: 16px; visibility: hidden; }
   body.onvine #climb { visibility: visible; }
   #bU, #bD { width: 62px; height: 62px; font-size: 22px; }
+  #bT { position: fixed; z-index: 2; display: none; width: 72px; height: 72px;
+    right: calc(var(--safe-r) + 30px); bottom: calc(var(--safe-b) + 128px); }
+  body.touch.playing #bT { display: grid; }
 
   /* Overlays */
   .overlay {
@@ -162,8 +165,9 @@
   <div class="pbtn" id="bJ" aria-label="Jump">⤒</div>
 </div>
 <div id="gest"></div>
+<div class="pbtn" id="bT" aria-label="Throw knife"><svg viewBox="0 0 32 32" width="34" height="34"><g transform="rotate(-40 16 16)"><path d="M3 14.2h14.5l9 1.8-9 1.8H3z" fill="#e6ecf0"/><path d="M3 16h23.5l-9 1.8H3z" fill="#aab4bc"/><rect x="0" y="12.6" width="2.4" height="6.8" rx="1" fill="#d6b25e"/><rect x="-8" y="14" width="8" height="4" rx="1.6" fill="#7a5232"/></g></svg></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="gestHint"><div>Slide here to move<br>↔</div><div>Tap here to jump<br>⤒</div></div>
+<div id="gestHint"><div>Slide here to move<br>↔</div><div>Tap here to jump<br>⤒ · knife button throws</div></div>
 <div id="rotate">Turn your phone sideways for the best view ↻</div>
 <div id="toast"></div>
 <div id="fade"></div>
@@ -176,7 +180,7 @@
     <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:var(--glass)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.2.0 · feel test</div>
+  <div class="version">v0.2.1 · feel test</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -356,6 +360,9 @@ const Sfx = (() => {
     roar() { tone(160, 60, 0.45, 0.12, 'sawtooth'); noise(0.4, 0.16, 1200, 250, 'bandpass'); },
     chatter() { [0, 0.07, 0.14, 0.21].forEach((d, i) => tone(900 + i * 80, 700, 0.06, 0.04, 'square', d)); },
     throwNut() { noise(0.12, 0.06, 2000, 600, 'bandpass'); },
+    whoosh() { noise(0.16, 0.1, 1200, 5000, 'bandpass'); },
+    thunk() { noise(0.08, 0.16, 900, 200); tone(180, 90, 0.08, 0.08, 'triangle'); },
+    clink() { tone(2400, 2100, 0.12, 0.06, 'triangle'); tone(3300, 3000, 0.08, 0.03, 'sine', 0.02); },
     crack() { noise(0.12, 0.14, 1800, 400); tone(240, 120, 0.08, 0.06, 'triangle'); },
     jump() { tone(320, 620, 0.12, 0.1, 'triangle'); },
     land() { noise(0.07, 0.12, 600, 150); },
@@ -419,7 +426,7 @@ const oneWay = ch => ch === '-' || ch === 'M';
 // Player
 // ======================================================================
 const P = { x: 0, y: 0, w: 26, h: 40, vx: 0, vy: 0, face: 1, grounded: false, coyote: 0, buffer: 0, jumpCut: true,
-  vine: null, lastVine: null, r: 0, climbPh: 0, slideOff: 0, theta: 0, omega: 0, grabCool: 0, inv: 0, hearts: 3, sx: 1, sy: 1, run: 0, blink: 2, airT: 0,
+  vine: null, lastVine: null, r: 0, climbPh: 0, slideOff: 0, throwBuf: 0, throwCool: 0, throwAnim: 0, theta: 0, omega: 0, grabCool: 0, inv: 0, hearts: 3, sx: 1, sy: 1, run: 0, blink: 2, airT: 0,
   safeX: 0, safeY: 0, px: 0, py: 0 };
 let game = null; // { time, fruit, stones, respawn: {x,y}, state, deadT, winT }
 
@@ -428,7 +435,7 @@ function startLevel() {
   game = { time: 0, fruit: 0, stones: 0, respawn: { ...LV.start }, state: 'play', deadT: 0, winT: 0 };
   placePlayer(LV.start.x, LV.start.y);
   P.hearts = 3; P.inv = 0;
-  particles.length = 0; bounces.clear(); nuts.length = 0;
+  particles.length = 0; bounces.clear(); nuts.length = 0; knives.length = 0;
   cam.x = Math.max(0, P.x - view.w * 0.35); cam.y = LV.pxH - view.h;
   clampCam(); cam.px = cam.x; cam.py = cam.y;
   paused = false;
@@ -561,9 +568,10 @@ function respawnAtCheckpoint() {
 }
 
 // ---------- Update ----------
-const input = { left: false, right: false, jump: false, up: false, down: false };
+const input = { left: false, right: false, jump: false, up: false, down: false, throw: false };
 let hintedClimb = false, lastOnVine = false;
 function pressJump() { P.buffer = PHYS.buffer; }
+function pressThrow() { P.throwBuf = 0.15; }
 
 function step(dt) {
   if (game.state === 'respawn') { game.deadT -= dt; if (game.deadT <= 0) respawnAtCheckpoint(); updateWorld(dt); return; }
@@ -620,6 +628,8 @@ function step(dt) {
     if (Math.random() < dt * 6) dust(P.x + P.w / 2 - P.face * 8, P.y + P.h, 1);
   }
   P.blink -= dt; if (P.blink < -0.12) P.blink = 2 + Math.random() * 3;
+  P.throwBuf = Math.max(0, P.throwBuf - dt); P.throwCool = Math.max(0, P.throwCool - dt); P.throwAnim = Math.max(0, P.throwAnim - dt);
+  if (P.throwBuf > 0 && P.throwCool <= 0 && knives.length < 2) { throwKnife(); P.throwBuf = 0; }
 
   // Hazards
   const x0 = P.x + 4, x1 = P.x + P.w - 4, yb = P.y + P.h;
@@ -761,6 +771,7 @@ function updateWorld(dt) {
     if (solid(tileAt(c, rBody)) || !(solid(ground) || oneWay(ground)) || tileAt(c, rBody) === '^') s.dir *= -1;
   }
   for (const p of LV.plants) p.t += dt;
+  updateKnives(dt);
   for (const c of LV.cats) updateCat(c, dt);
   for (const m of LV.monkeys) updateMonkey(m, dt);
   updateNuts(dt);
@@ -777,15 +788,15 @@ function updateWorld(dt) {
 // Jaguar: patrols its patch of ground, crouches (eyes flare, growl), then pounces.
 // Leopard: lurks on a ledge and drops onto you when you pass below, then hunts on the ground.
 const CATS = {
-  jaguar: { w: 64, h: 34, walk: 75, pounceVx: 560, pounceVy: 640, crouch: 0.6, sense: 5.5 * T, range: 4 * T,
+  jaguar: { hp: 2, w: 64, h: 34, walk: 75, pounceVx: 560, pounceVy: 640, crouch: 0.6, sense: 5.5 * T, range: 4 * T,
     body: '#2b2631', dark: '#1d1922', spot: 'rgba(150, 115, 80, 0.4)', belly: '#3d3743' },
-  leopard: { w: 56, h: 30, walk: 115, pounceVx: 520, pounceVy: 560, crouch: 0.45, sense: 5 * T, range: 0,
+  leopard: { hp: 1, w: 56, h: 30, walk: 115, pounceVx: 520, pounceVy: 560, crouch: 0.45, sense: 5 * T, range: 0,
     body: '#7a6646', dark: '#5c4c33', spot: '#241a12', belly: '#9a8868' },
 };
 function makeCat(kind, feetX, feetY) {
   const k = CATS[kind];
   return { kind, x0: feetX - k.w / 2, y0: feetY - k.h, x: feetX - k.w / 2, y: feetY - k.h, w: k.w, h: k.h, vx: 0, vy: 0, dir: -1,
-    state: kind === 'leopard' ? 'lurk' : 'patrol', t: 0, st: 0, cool: 0, alive: true, respawn: 0, grounded: true, drop: false,
+    hp: k.hp, flash: 0, state: kind === 'leopard' ? 'lurk' : 'patrol', t: 0, st: 0, cool: 0, alive: true, respawn: 0, grounded: true, drop: false,
     minX: k.range ? feetX - k.range : null, maxX: k.range ? feetX + k.range : null };
 }
 function defeat(e, x, y) {
@@ -817,7 +828,7 @@ function catMove(c, dt) {
   else if (c.y > LV.pxH + 60) { c.alive = false; c.respawn = 8; }
 }
 function updateCat(c, dt) {
-  c.t += dt; c.st += dt; c.cool = Math.max(0, c.cool - dt);
+  c.t += dt; c.st += dt; c.cool = Math.max(0, c.cool - dt); c.flash = Math.max(0, c.flash - dt);
   if (!c.alive) {
     c.respawn -= dt;
     if (c.respawn <= 0 && Math.abs(P.x - c.x0) > T * 10) Object.assign(c, makeCat(c.kind, c.x0 + c.w / 2, c.y0 + c.h));
@@ -860,6 +871,91 @@ function updateCat(c, dt) {
       break;
   }
   catMove(c, dt);
+}
+
+// ---------- Throwing knives ----------
+// Up to two in the air. They aim toward the nearest threat ahead (within ~70°), so touch players
+// can hit things above them, like the monkey. Hits knock critters out with a poof (no blood);
+// the jaguar takes two. Snapping plants are too tough: knives clink off.
+const knives = [];
+const KNIFE_SPEED = 980, KNIFE_LIFE = 0.75;
+function threatTargets() {
+  const out = [];
+  for (const s of LV.snakes) if (s.alive) out.push({ e: s, x: s.x + s.w / 2, y: s.y + s.h / 2 });
+  for (const c of LV.cats) if (c.alive) out.push({ e: c, x: c.x + c.w / 2, y: c.y + c.h / 2 });
+  for (const m of LV.monkeys) if (m.alive) out.push({ e: m, x: m.x, y: m.y - 6 });
+  for (const n of nuts) out.push({ e: n, x: n.x, y: n.y });
+  return out;
+}
+function throwKnife() {
+  const f = P.face, sx = P.x + P.w / 2 + f * 12, sy = P.y + (P.vine ? 12 : 16);
+  let ang = 0, best = 1e9;
+  for (const t of threatTargets()) {
+    const dx = (t.x - sx) * f, dy = t.y - sy, d = Math.hypot(dx, dy);
+    if (dx <= 10 || d > 11 * T) continue;
+    const a = Math.atan2(dy, dx);
+    if (Math.abs(a) < 1.2 && d < best) { best = d; ang = a; }
+  }
+  knives.push({ x: sx, y: sy, vx: Math.cos(ang) * KNIFE_SPEED * f + P.vx * 0.25, vy: Math.sin(ang) * KNIFE_SPEED, rot: 0, dir: f, life: 0, stuck: 0 });
+  P.throwCool = 0.3; P.throwAnim = 0.18;
+  Sfx.whoosh(); buzz('light');
+}
+function updateKnives(dt) {
+  for (let i = knives.length - 1; i >= 0; i--) {
+    const k = knives[i];
+    if (k.stuck) { k.stuck -= dt; if (k.stuck <= 0) knives.splice(i, 1); continue; }
+    k.life += dt;
+    const steps = 3;
+    let done = false;
+    for (let n = 0; n < steps && !done; n++) {
+      k.x += k.vx * dt / steps; k.y += k.vy * dt / steps;
+      k.rot += k.dir * 28 * dt / steps;
+      const ch = tileAt(Math.floor(k.x / T), Math.floor(k.y / T));
+      if (solid(ch)) { k.stuck = 0.5; k.rot = k.vx > 0 ? 0 : Math.PI; Sfx.thunk(); dust(k.x, k.y, 3); done = true; break; }
+      done = knifeHits(k);
+    }
+    if (done && !k.stuck) knives.splice(i, 1);
+    else if (!k.stuck && k.life > KNIFE_LIFE) knives.splice(i, 1);
+  }
+}
+function knifeHits(k) {
+  const hit = (x, y, w, h) => k.x > x && k.x < x + w && k.y > y && k.y < y + h;
+  for (const s of LV.snakes) if (s.alive && hit(s.x - 4, s.y - 6, s.w + 8, s.h + 8)) {
+    s.alive = false; s.respawn = 6; poof(s.x + s.w / 2, s.y + s.h / 2); burst(s.x + s.w / 2, s.y + s.h / 2, '#6a3a80', 8); Sfx.stomp(); return true;
+  }
+  for (const c of LV.cats) if (c.alive && hit(c.x, c.y - 4, c.w, c.h + 4)) {
+    c.hp--;
+    if (c.hp <= 0) defeat(c, c.x + c.w / 2, c.y + c.h / 2);
+    else {
+      c.flash = 0.25; c.state = 'recover'; c.st = 0; c.vx = k.dir * 260; c.vy = -260; c.grounded = false;
+      burst(c.x + c.w / 2, c.y + c.h / 2, '#ffffff', 6); Sfx.thunk(); Sfx.growl();
+    }
+    return true;
+  }
+  for (const m of LV.monkeys) if (m.alive && hit(m.x - 15, m.y - 30, 30, 44)) { defeat(m, m.x, m.y); return true; }
+  for (let i = nuts.length - 1; i >= 0; i--) { const n = nuts[i]; if (Math.hypot(n.x - k.x, n.y - k.y) < 16) { breakNut(i); return true; } }
+  for (const p of LV.plants) if (hit(p.x - 18, p.y - 56, 36, 56)) {
+    Sfx.clink(); for (let j = 0; j < 5; j++) addP(k.x, k.y, (Math.random() - 0.5) * 200, -100 - Math.random() * 150, 2, '#ffe9a0', 0.3, 900);
+    return true;
+  }
+  return false;
+}
+function drawKnife(k) {
+  ctx.save(); ctx.translate(k.x, k.y);
+  if (!k.stuck) {
+    ctx.strokeStyle = 'rgba(230, 240, 245, 0.25)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-k.vx * 0.03, -k.vy * 0.03); ctx.stroke();
+  } else ctx.globalAlpha = Math.min(1, k.stuck * 3);
+  ctx.rotate(k.rot);
+  drawKnifeShape();
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawKnifeShape() {
+  ctx.fillStyle = '#dfe5ea'; ctx.beginPath(); ctx.moveTo(-2, -2.6); ctx.lineTo(12, -1); ctx.lineTo(15, 0.5); ctx.lineTo(-2, 2.6); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#9aa4ad'; ctx.beginPath(); ctx.moveTo(-2, 0.6); ctx.lineTo(15, 0.5); ctx.lineTo(-2, 2.6); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#c9a14a'; ctx.fillRect(-3.5, -4, 2, 8);
+  ctx.fillStyle = '#5a3a22'; rr(-11, -2.2, 8, 4.4, 1.5); ctx.fill();
+  ctx.fillStyle = '#c9a14a'; ctx.beginPath(); ctx.arc(-11.5, 0, 1.5, 0, Math.PI * 2); ctx.fill();
 }
 
 // ---------- Monkeys and coconuts ----------
@@ -1227,6 +1323,7 @@ function drawCat(c) {
   const lurk = c.state === 'lurk';
   glow(cx, by - h * 0.5, w * 0.95, RED, 0.16 + crouch * 0.3);
   ctx.save(); ctx.translate(cx, by); ctx.scale(c.dir, 1);
+  if (c.flash > 0 && Math.floor(c.flash * 30) % 2 === 0) ctx.globalAlpha = 0.45;
   const moving = c.grounded && Math.abs(c.vx) > 5, air = !c.grounded;
   const ph = c.t * (moving ? Math.abs(c.vx) / 9 : 0);
   const low = crouch * h * 0.2 + (lurk ? h * 0.12 : 0);
@@ -1425,6 +1522,7 @@ function drawJuno(x, y) {
   } else {
     fThigh = 0.1; fBend = 0.12; bThigh = -0.08; bBend = 0.1; fArm = 0.18 + breathe * 0.05; fElb = 0.35; bArm = -0.12; bElb = 0.3;
   }
+  if (P.throwAnim > 0) { fArm = 1.55 - (P.throwAnim / 0.18) * 0.9; fElb = 0.05; }
   ctx.translate(0, breathe * 0.5);
 
   // Behind the body: satchel, back arm, back leg
@@ -1452,6 +1550,12 @@ function drawJuno(x, y) {
   ctx.strokeStyle = JC.rope; ctx.lineWidth = 1.3; // rope coil on the hip
   ctx.beginPath(); ctx.arc(-3.2, -17.8, 3.4, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(-3.2, -17.8, 2, 0, Math.PI * 2); ctx.stroke();
+  // Knife sheath on the belt
+  ctx.save(); ctx.translate(-5.5, -21.5); ctx.rotate(0.25);
+  ctx.fillStyle = '#4a2e1a'; rr(-1.6, 0, 3.6, 9, 1.2); ctx.fill();
+  ctx.fillStyle = '#5a3a22'; rr(-1.2, -4.5, 2.8, 4.8, 1); ctx.fill();
+  ctx.fillStyle = '#c9a14a'; ctx.fillRect(-1.8, -0.4, 4, 1);
+  ctx.restore();
   // Lantern
   ctx.fillStyle = '#3a2a18'; ctx.fillRect(6, -20.5, 3.4, 1);
   ctx.fillStyle = '#ffd23f'; rr(6.2, -19.6, 3, 4, 0.8); ctx.fill();
@@ -1551,6 +1655,7 @@ function render(alpha) {
   for (const c of LV.cats) if (inView(c.x, 160)) drawCat(c);
   for (const m of LV.monkeys) if (inView(m.x, 160)) drawMonkey(m);
   for (const n of nuts) drawNut(n);
+  for (const k of knives) drawKnife(k);
   const px = P.vine ? P.x : P.px + (P.x - P.px) * alpha, py = P.vine ? P.y : P.py + (P.y - P.py) * alpha;
   if (game && (game.state !== 'respawn' || game.deadT > 0.35)) {
     glow(px + P.w / 2, py + P.h * 0.6, 110, '255,205,130', 0.14); // Juno's lantern light
@@ -1604,9 +1709,9 @@ function updateTitle() {
   const b = best[LEVEL_1_1.name];
   $('playSub').textContent = b ? `1-1 Emerald Canopy · ${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)} · best ${fmtTime(b.time)}` : '1-1 Emerald Canopy';
   $('controlsHint').textContent = {
-    buttons: '◀ ▶ to move · big button to jump · ▲ ▼ to climb vines',
-    gestures: 'Slide on the left to move · tap on the right to jump · hold to jump higher',
-    none: '← → move · Space / ↑ jump · ↑ ↓ climb vines',
+    buttons: '◀ ▶ move · big button jump · knife button throws · ▲ ▼ climb vines',
+    gestures: 'Slide left side to move · tap right side to jump · knife button throws',
+    none: '← → move · Space / ↑ jump · X throw knife · ↑ ↓ climb vines',
   }[settings.controls];
   $('ctrlBtn').textContent = 'Controls: ' + { buttons: 'Buttons', gestures: 'Gestures', none: 'Keyboard' }[settings.controls];
 }
@@ -1652,6 +1757,7 @@ if (Native.app) { try { Native.app.addListener('backButton', onBack); } catch {}
 
 // ---------- Keyboard ----------
 const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ' ': 'jump', z: 'jump', Z: 'jump',
+  x: 'throw', X: 'throw', f: 'throw', F: 'throw', j: 'throw', J: 'throw',
   ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
 let upJump = false;
 addEventListener('keydown', e => {
@@ -1661,6 +1767,7 @@ addEventListener('keydown', e => {
   const k = KEYS[e.key]; if (!k) return;
   e.preventDefault();
   if (k === 'jump' && !input.jump) pressJump();
+  if (k === 'throw' && !input.throw) pressThrow();
   // Up jumps on the ground, and climbs on a vine.
   if (k === 'up' && !input.up && !P.vine) { if (!input.jump) pressJump(); input.jump = true; upJump = true; }
   input[k] = true;
@@ -1731,6 +1838,8 @@ function gestUp(e) {
 $('gest').addEventListener('pointerup', gestUp);
 $('gest').addEventListener('pointercancel', gestUp);
 
+$('bT').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); Sfx.unlock(); pressThrow(); $('bT').classList.add('on'); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('bT').addEventListener(ev, () => $('bT').classList.remove('on'));
 for (const [id, val] of [['bU', 'up'], ['bD', 'down']]) {
   $(id).addEventListener('pointerdown', e => { e.preventDefault(); try { $(id).setPointerCapture(e.pointerId); } catch {} touches.set(e.pointerId, val); refreshPad(); });
 }
@@ -1758,7 +1867,7 @@ function frame(ts) {
 addEventListener('resize', resize);
 
 // Test hook
-window.__cq = { nuts, get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
+window.__cq = { nuts, knives, pressThrow, get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
 
 applySettings();
 resize();

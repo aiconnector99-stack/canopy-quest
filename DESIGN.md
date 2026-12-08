@@ -20,7 +20,7 @@ Jungle platformers are a broad genre. We use only the common mechanics (running,
 
 - Round, friendly shapes; squash-and-stretch animation (bouncy run, stretchy jump, wobble on landing).
 - Expressions: happy idle blink, worried look near edges, "oof" squish when hurt.
-- No violence: Juno avoids critters or bounces on them to send them away with a "poof" (they reappear later).
+- Cartoon action, no blood: Juno bounces on critters or hits them with her throwing knives, which knocks them out in a "poof" (they reappear later). Jaguars take two knife hits; snapping plants can't be hit.
 
 ## 3. Worlds (v1.0: 5 worlds × 5 levels = 25 levels)
 
