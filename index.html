@@ -50,7 +50,24 @@
   #pad { position: fixed; inset: auto 0 0 0; z-index: 2; pointer-events: none; display: none;
     padding: 0 calc(var(--safe-r) + 18px) calc(var(--safe-b) + 18px) calc(var(--safe-l) + 18px);
     justify-content: space-between; align-items: flex-end; }
-  body.touch #pad { display: flex; }
+  body.btns #pad { display: flex; }
+  /* Gesture layer: left half slides to move, right half taps to jump */
+  #gest { position: fixed; inset: 0; z-index: 1; display: none; touch-action: none; }
+  body.gest.playing #gest { display: block; }
+  #stick { position: fixed; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.7); background: rgba(32, 53, 42, 0.18); pointer-events: none; display: none; z-index: 1; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%;
+    background: rgba(255,255,255,0.75); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+  #gestHint { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; }
+  body.gest.playing #gestHint.show { display: flex; animation: hintfade 4s ease-out forwards; }
+  #gestHint div { flex: 1; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 18px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.45); }
+  #gestHint div + div { border-left: 2px dashed rgba(255,255,255,0.6); }
+  @keyframes hintfade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(32,53,42,0.08); border-radius: 12px; padding: 3px; }
+  .seg button { height: 34px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-weight: 800; font-size: 14px; color: var(--ink); cursor: pointer; }
+  .seg button.on { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+  .segLabel { text-align: left; font-weight: 800; }
   .pbtn {
     pointer-events: auto; border-radius: 50%; border: 2px solid rgba(255,255,255,0.75);
     background: rgba(32, 53, 42, 0.28); color: #fff; font-size: 30px; font-weight: 900;
@@ -138,6 +155,9 @@
   <div id="dpad"><div class="pbtn" id="bL">◀</div><div class="pbtn" id="bR">▶</div></div>
   <div class="pbtn" id="bJ" aria-label="Jump">⤒</div>
 </div>
+<div id="gest"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="gestHint"><div>Slide here to move<br>↔</div><div>Tap here to jump<br>⤒</div></div>
 <div id="rotate">Turn your phone sideways for the best view ↻</div>
 <div id="toast"></div>
 <div id="fade"></div>
@@ -147,9 +167,10 @@
   <div class="tagline">Help Juno bring the Sun Stones home</div>
   <div class="titleBtns">
     <button class="btn" id="playBtn">Play<small id="playSub">1-1 Emerald Canopy</small></button>
+    <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:rgba(255,252,240,0.85)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.1.1 · feel test</div>
+  <div class="version">v0.1.2 · feel test</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -162,7 +183,8 @@
     </div>
     <label class="toggle">Sound <input type="checkbox" id="optSound"></label>
     <label class="toggle">Vibration <input type="checkbox" id="optVibe"></label>
-    <label class="toggle">Touch buttons <input type="checkbox" id="optTouch"></label>
+    <div class="segLabel">Touch controls</div>
+    <div class="seg" id="optControls"><button data-v="buttons">Buttons</button><button data-v="gestures">Gestures</button><button data-v="none">Off</button></div>
     <label class="toggle">Reduce motion <input type="checkbox" id="optReduce"></label>
   </div>
 </div>
@@ -244,6 +266,7 @@ const store = {
 const isTouch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
 const prefersReduced = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
 const settings = Object.assign({ sound: true, vibe: true, touch: isTouch, reduce: prefersReduced }, store.get('cq.settings', {}));
+if (!settings.controls) settings.controls = settings.touch ? 'buttons' : 'none';
 const saveSettings = () => store.set('cq.settings', settings);
 const best = store.get('cq.best', {});
 
@@ -1055,25 +1078,45 @@ function show(id) {
   $('hud').style.visibility = id === 'title' ? 'hidden' : 'visible';
 }
 function current() { return overlays.find(o => $(o).classList.contains('show')) || null; }
-function play() { Sfx.unlock(); startLevel(); show(null); last = performance.now(); acc = 0; }
+function play() {
+  Sfx.unlock(); startLevel(); show(null); last = performance.now(); acc = 0; clearInput();
+  const h = $('gestHint'); h.classList.remove('show'); void h.offsetWidth; h.classList.add('show');
+}
 function pauseGame() { if (!current() && game && game.state !== 'win') { syncToggles(); show('pause'); clearInput(); } }
 function resume() { show(null); last = performance.now(); acc = 0; }
 function toTitle() { show('title'); updateTitle(); }
 function updateTitle() {
   const b = best[LEVEL_1_1.name];
   $('playSub').textContent = b ? `1-1 Emerald Canopy · ${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)} · best ${fmtTime(b.time)}` : '1-1 Emerald Canopy';
-  $('controlsHint').textContent = settings.touch ? '◀ ▶ to move · big button to jump · jump into vines to swing' : '← → move · Space jump · jump into vines to swing';
+  $('controlsHint').textContent = {
+    buttons: '◀ ▶ to move · big button to jump · jump into vines to swing',
+    gestures: 'Slide on the left to move · tap on the right to jump · hold to jump higher',
+    none: '← → move · Space jump · jump into vines to swing',
+  }[settings.controls];
+  $('ctrlBtn').textContent = 'Controls: ' + { buttons: 'Buttons', gestures: 'Gestures', none: 'Keyboard' }[settings.controls];
 }
 function syncToggles() {
   $('optSound').checked = settings.sound; $('optVibe').checked = settings.vibe;
-  $('optTouch').checked = settings.touch; $('optReduce').checked = settings.reduce;
+  $('optReduce').checked = settings.reduce;
+  [...$('optControls').children].forEach(b => b.classList.toggle('on', b.dataset.v === settings.controls));
 }
-function applySettings() { document.body.classList.toggle('touch', !!settings.touch); }
+function applySettings() {
+  const c = settings.controls, bc = document.body.classList;
+  bc.toggle('touch', c !== 'none'); bc.toggle('btns', c === 'buttons'); bc.toggle('gest', c === 'gestures');
+}
 $('optSound').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
 $('optVibe').onchange = e => { settings.vibe = e.target.checked; saveSettings(); buzz('medium'); };
-$('optTouch').onchange = e => { settings.touch = e.target.checked; saveSettings(); applySettings(); };
+$('optControls').onclick = e => {
+  const v = e.target.dataset && e.target.dataset.v; if (!v) return;
+  settings.controls = v; saveSettings(); applySettings(); syncToggles(); updateTitle(); clearInput();
+};
 $('optReduce').onchange = e => { settings.reduce = e.target.checked; saveSettings(); };
 $('playBtn').onclick = play;
+$('ctrlBtn').onclick = () => {
+  const order = ['buttons', 'gestures', 'none'];
+  settings.controls = order[(order.indexOf(settings.controls) + 1) % 3];
+  saveSettings(); applySettings(); updateTitle();
+};
 $('pauseBtn').onclick = pauseGame;
 $('resumeBtn').onclick = resume;
 $('restartBtn').onclick = play;
@@ -1104,14 +1147,14 @@ addEventListener('keydown', e => {
   input[k] = true;
 });
 addEventListener('keyup', e => { const k = KEYS[e.key]; if (k) input[k] = false; });
-function clearInput() { input.left = input.right = input.jump = false; touches.clear(); refreshPad(); }
+function clearInput() { input.left = input.right = input.jump = false; touches.clear(); gest.move = null; gest.jumps.clear(); gest.dir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; refreshPad(); }
 
 // ---------- Touch buttons ----------
 const touches = new Map(); // pointerId -> 'left' | 'right' | 'jump'
 function refreshPad() {
   const v = [...touches.values()];
-  input.left = v.includes('left'); input.right = v.includes('right');
-  const j = v.includes('jump');
+  input.left = v.includes('left') || gest.dir < 0; input.right = v.includes('right') || gest.dir > 0;
+  const j = v.includes('jump') || gest.jumps.size > 0 || gest.swipeJump;
   if (j && !input.jump) pressJump();
   input.jump = j;
   $('bL').classList.toggle('on', input.left); $('bR').classList.toggle('on', input.right); $('bJ').classList.toggle('on', input.jump);
@@ -1120,6 +1163,45 @@ function dpadSide(e) { const r = $('dpad').getBoundingClientRect(); return e.cli
 $('dpad').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.unlock(); try { $('dpad').setPointerCapture(e.pointerId); } catch {} touches.set(e.pointerId, dpadSide(e)); refreshPad(); });
 $('dpad').addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, dpadSide(e)); refreshPad(); } });
 $('bJ').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.unlock(); try { $('bJ').setPointerCapture(e.pointerId); } catch {} touches.set(e.pointerId, 'jump'); refreshPad(); });
+// ---------- Gestures ----------
+// Left half: put a thumb down and slide; the stick follows if you slide far. Flick up to jump.
+// Right half: tap to jump, hold for a higher jump.
+const gest = { move: null, dir: 0, jumps: new Set(), swipeJump: false };
+const STICK_R = 48, DEAD = 12;
+function placeStick(m) {
+  const st = $('stick'); st.style.display = 'block'; st.style.left = m.ox + 'px'; st.style.top = m.oy + 'px';
+  const dx = Math.max(-STICK_R, Math.min(STICK_R, m.x - m.ox));
+  $('knob').style.transform = `translateX(${dx}px)`;
+}
+$('gest').addEventListener('pointerdown', e => {
+  e.preventDefault(); Sfx.unlock();
+  try { $('gest').setPointerCapture(e.pointerId); } catch {}
+  if (e.clientX < innerWidth / 2 && !gest.move) {
+    gest.move = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, t: performance.now(), sy: e.clientY };
+    gest.dir = 0; placeStick(gest.move);
+  } else gest.jumps.add(e.pointerId);
+  refreshPad();
+});
+$('gest').addEventListener('pointermove', e => {
+  const m = gest.move; if (!m || m.id !== e.pointerId) return;
+  m.x = e.clientX;
+  let dx = m.x - m.ox;
+  if (Math.abs(dx) > STICK_R) { m.ox = m.x - Math.sign(dx) * STICK_R; dx = Math.sign(dx) * STICK_R; }
+  gest.dir = Math.abs(dx) > DEAD ? Math.sign(dx) : 0;
+  // Quick upward flick on the move thumb also jumps (held until the thumb comes back down or lifts).
+  const now = performance.now();
+  if (!gest.swipeJump && m.sy - e.clientY > 40 && now - m.t < 260) gest.swipeJump = true;
+  if (gest.swipeJump && e.clientY - (m.sy - 40) > 30) { gest.swipeJump = false; }
+  if (now - m.t > 260 && !gest.swipeJump) { m.t = now; m.sy = e.clientY; }
+  placeStick(m); refreshPad();
+});
+function gestUp(e) {
+  if (gest.move && gest.move.id === e.pointerId) { gest.move = null; gest.dir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; }
+  gest.jumps.delete(e.pointerId); refreshPad();
+}
+$('gest').addEventListener('pointerup', gestUp);
+$('gest').addEventListener('pointercancel', gestUp);
+
 for (const el of [$('dpad'), $('bJ')]) {
   const up = e => { touches.delete(e.pointerId); refreshPad(); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
