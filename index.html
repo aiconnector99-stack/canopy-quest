@@ -172,7 +172,7 @@
     <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:var(--glass)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.1.4 · feel test</div>
+  <div class="version">v0.1.5 · feel test</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -477,6 +477,44 @@ function bounceOn(c, r) {
   bounces.set(c + ',' + r, 0);
   Sfx.boing(); buzz('light');
 }
+// Generous mushroom bounce: the whole cap counts, plus a little past its edges, so you
+// don't need a pixel-perfect landing.
+const CAP_REACH = 16, CAP_DEPTH = 18;
+function mushroomAssist(dt) {
+  // While falling close above a cap, steer gently toward its middle.
+  if (P.grounded || P.vy <= 0) return;
+  const feet = P.y + P.h, cx = P.x + P.w / 2;
+  for (let r = Math.floor(feet / T); r <= Math.floor((feet + 110) / T); r++) {
+    for (let c = Math.floor((cx - 90) / T); c <= Math.floor((cx + 90) / T); c++) {
+      if (tileAt(c, r) !== 'M') continue;
+      const mx = c * T + T / 2, dx = mx - cx;
+      if (Math.abs(dx) < 90 && r * T - feet < 110) {
+        P.vx += Math.sign(dx) * Math.min(Math.abs(dx) * 14, 1400) * dt;
+        P.vx -= P.vx * 2.5 * dt;
+        return;
+      }
+    }
+  }
+}
+function checkMushroom(prevFeet) {
+  if (P.vy < 0 && !P.grounded) return;
+  const feet = P.y + P.h, x0 = P.x, x1 = P.x + P.w;
+  for (let r = Math.floor((feet - 24) / T); r <= Math.floor((feet + 8) / T); r++) {
+    for (let c = Math.floor((x0 - CAP_REACH) / T); c <= Math.floor((x1 + CAP_REACH) / T); c++) {
+      if (tileAt(c, r) !== 'M') continue;
+      const top = r * T;
+      if (x1 > c * T - CAP_REACH && x0 < c * T + T + CAP_REACH && feet >= top - 4 && prevFeet <= top + CAP_DEPTH && (P.vy > 0 || feet <= top + 1)) {
+        P.y = Math.min(P.y, top - P.h); bounceOn(c, r); return;
+      }
+      // Bumping into the cap from the side also launches you.
+      if (feet > top + 4 && P.y < top + T && x1 > c * T + 6 && x0 < c * T + T - 6) {
+        bounceOn(c, r);
+        P.vy = -Math.sqrt(PHYS.bounce * PHYS.bounce + 2 * PHYS.gravity * (feet - top)); // same peak as landing on top
+        return;
+      }
+    }
+  }
+}
 function overlap(ax, ay, aw, ah, bx, by, bw, bh) { return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by; }
 
 // ---------- Damage ----------
@@ -545,9 +583,11 @@ function step(dt) {
     // Gravity
     P.vy += PHYS.gravity * (P.vy > 0 ? PHYS.fallMult : 1) * dt;
     if (P.vy > PHYS.maxFall) P.vy = PHYS.maxFall;
-    const wasGrounded = P.grounded;
+    mushroomAssist(dt);
+    const wasGrounded = P.grounded, prevFeet = P.y + P.h;
     moveX(P.vx * dt);
     moveY(P.vy * dt);
+    checkMushroom(prevFeet);
     if (P.grounded) P.coyote = PHYS.coyote; else P.coyote -= dt;
     if (wasGrounded && !P.grounded && P.vy >= 0) P.coyote = PHYS.coyote;
     if (!P.grounded) P.airT += dt; else P.airT = 0;
@@ -858,14 +898,14 @@ function drawTiles(c0, c1, r0, r1) {
       const t = bounces.get(c + ',' + r);
       const sq = t != null ? Math.sin(Math.min(1, t / 0.5) * Math.PI * 3) * (1 - t / 0.5) * 0.25 : 0;
       const cx = x + T / 2, base = y + T;
-      glow(cx, y + 10, 58, TEAL, 0.3 + 0.08 * Math.sin(clock * 2.5) + (t != null ? 0.3 : 0));
-      ctx.fillStyle = '#c9dbd2'; rr(cx - 8, base - 28, 16, 28, 6); ctx.fill();
-      ctx.save(); ctx.translate(cx, y + 6); ctx.scale(1 + sq, 1 - sq);
-      ctx.fillStyle = '#25b3a5'; ctx.beginPath(); ctx.ellipse(0, 6, 30, 22, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#17796f'; ctx.fillRect(-30, 4, 60, 4);
+      glow(cx, y + 14, 62, TEAL, 0.3 + 0.08 * Math.sin(clock * 2.5) + (t != null ? 0.3 : 0));
+      ctx.fillStyle = '#c9dbd2'; rr(cx - 8, base - 26, 16, 26, 6); ctx.fill();
+      ctx.save(); ctx.translate(cx, y + 18); ctx.scale(1 + sq, 1 - sq);
+      ctx.fillStyle = '#25b3a5'; ctx.beginPath(); ctx.ellipse(0, 6, 34, 24, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#17796f'; ctx.fillRect(-34, 4, 68, 4);
       ctx.fillStyle = '#c8fff5'; [[-14, -4, 5], [6, -10, 4], [16, -1, 3.5], [-2, 0, 3]].forEach(([dx, dy, rad]) => { ctx.beginPath(); ctx.arc(dx, dy, rad, 0, Math.PI * 2); ctx.fill(); });
       ctx.restore();
-      const ay = y - 26 - ((clock * 30) % 14);
+      const ay = y - 16 - ((clock * 30) % 14);
       ctx.strokeStyle = `rgba(190, 255, 245, ${0.55 - ((clock * 30) % 14) / 30})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(cx - 8, ay + 6); ctx.lineTo(cx, ay - 2); ctx.lineTo(cx + 8, ay + 6); ctx.stroke();
     } else if (ch === '^') {
