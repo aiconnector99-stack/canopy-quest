@@ -39,13 +39,17 @@ Each world ends with a gentle "guardian" challenge level (a chase or puzzle, not
 ### Movement
 - **Run:** smooth acceleration and friction.
 - **Jump:** variable height (hold for higher), coyote time (~100 ms after leaving a ledge), jump buffering (~120 ms before landing).
-- **Vines:** jump into a vine to grab it; swing with momentum (pendulum physics); jump to release with the swing's speed.
+- **Vines:** jump into a vine to grab it; swing with momentum (pendulum physics); climb up and down (climbing up speeds the swing); hold down at the bottom to drop off; jump to release with the swing's speed.
 - **Ledge forgiveness:** small corner correction so near-miss jumps don't snag on edges.
 - **Water:** shallow water slows; deep water floats Juno back to the last safe spot (one heart lost).
 
 ### Hazards & critters
 - Snapping plants (timed), rolling stones, swinging logs, falling rocks, spikes made of thorns.
 - Snakes and crabs that patrol; bats that swoop in caves. Bouncing on top sends them away.
+- **Jaguars** guard a patch of ground: they crouch (eyes flare, growl) and then pounce.
+- **Leopards** lurk on ledges and drop onto Juno when she passes below, then hunt on the ground.
+- **Monkeys** sit on branches and throw coconuts in an arc after a wind-up.
+- **Visual language:** threats are dark with red (glowing red eyes, red aura, spikes); rewards glow gold; helpful things (bounce mushrooms) glow teal.
 
 ### Health & checkpoints
 - **3 hearts** per level; fruit hearts refill one.

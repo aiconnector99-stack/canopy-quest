@@ -79,6 +79,9 @@
   #dpad { display: flex; gap: 14px; pointer-events: auto; touch-action: none; }
   #bL, #bR { width: 78px; height: 78px; }
   #bJ { width: 96px; height: 96px; font-size: 34px; }
+  #climb { display: flex; flex-direction: column; gap: 10px; margin-left: auto; margin-right: 16px; visibility: hidden; }
+  body.onvine #climb { visibility: visible; }
+  #bU, #bD { width: 62px; height: 62px; font-size: 22px; }
 
   /* Overlays */
   .overlay {
@@ -155,6 +158,7 @@
 
 <div id="pad">
   <div id="dpad"><div class="pbtn" id="bL">◀</div><div class="pbtn" id="bR">▶</div></div>
+  <div id="climb"><div class="pbtn" id="bU" aria-label="Climb up">▲</div><div class="pbtn" id="bD" aria-label="Climb down">▼</div></div>
   <div class="pbtn" id="bJ" aria-label="Jump">⤒</div>
 </div>
 <div id="gest"></div>
@@ -172,7 +176,7 @@
     <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:var(--glass)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.1.5 · feel test</div>
+  <div class="version">v0.2.0 · feel test</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -222,6 +226,7 @@
 //   # ground   - one-way plank   M bouncy mushroom   ^ thorns   ~ water
 //   V vine anchor (| below = vine length)   o fruit   S Sun Stone
 //   C checkpoint   P start   E goal (map piece)   s snake   p snapping plant
+//   j jaguar (patrols, pounces)   l leopard (lurks on a ledge, drops on you)   k monkey (throws coconuts)
 // ======================================================================
 const LEVEL_1_1 = {
   name: '1-1 Emerald Canopy',
@@ -230,14 +235,14 @@ const LEVEL_1_1 = {
   '                                                                                                                                     S                   ',
   '                                                                                                                  V    V    V       ---                  ',
   '                                                          V   V                                                   |    |    |                            ',
-  '                                          o S o           |   |                                          S        |    |    |                            ',
+  '                                          o S ol          |   |            k                             S        |    |    |                            ',
   '                                         #######          |   |                                         ---       |    |    |           ---              ',
   '                                         #######          |   |                                                   |    |    |                            ',
   '                                                          |   |                                     ---           |    |    |                            ',
   '                        o                                 |   |                                                 o    o    o    o                         ',
   '      o  o  o          o o                              o   o   o                   o o         ---                                                      ',
   '                                                                                                                                                         ',
-  '  P              ##                  M                                         s    ^^      C        p                                M         o  E     ',
+  '  P              ##                  M                                         s    ^^      C        p                                M     j   o  E     ',
   '#######################    ############################            #############################################               ##########################',
   '#######################    ############################~~~~~~~~~~~~#############################################^^^^^^^^^^^^^^^##########################',
   '#######################    ############################~~~~~~~~~~~~######################################################################################',
@@ -249,6 +254,7 @@ const LEVEL_1_1 = {
 // ======================================================================
 const T = 48;
 const PHYS = {
+  climb: 170,
   gravity: 2600, fallMult: 1.15, maxFall: 1100,
   run: 370, accelGround: 3000, accelAir: 2000, friction: 3200, airDrag: 260,
   jumpPush: 1.3,
@@ -346,6 +352,11 @@ const Sfx = (() => {
     unlock: ensure, ambient,
     distant() { const f = 500 + Math.random() * 300; tone(f, f * 0.7, 0.35, 0.02, 'sine'); tone(f * 0.9, f * 0.6, 0.45, 0.012, 'sine', 0.4); },
     hiss() { noise(0.35, 0.08, 6000, 3000, 'highpass'); },
+    growl() { tone(95, 70, 0.55, 0.09, 'sawtooth'); noise(0.5, 0.08, 500, 200); },
+    roar() { tone(160, 60, 0.45, 0.12, 'sawtooth'); noise(0.4, 0.16, 1200, 250, 'bandpass'); },
+    chatter() { [0, 0.07, 0.14, 0.21].forEach((d, i) => tone(900 + i * 80, 700, 0.06, 0.04, 'square', d)); },
+    throwNut() { noise(0.12, 0.06, 2000, 600, 'bandpass'); },
+    crack() { noise(0.12, 0.14, 1800, 400); tone(240, 120, 0.08, 0.06, 'triangle'); },
     jump() { tone(320, 620, 0.12, 0.1, 'triangle'); },
     land() { noise(0.07, 0.12, 600, 150); },
     boing() { tone(180, 720, 0.18, 0.14); tone(720, 520, 0.12, 0.06, 'sine', 0.16); },
@@ -366,7 +377,7 @@ const Sfx = (() => {
 let LV = null;
 function parseLevel(def) {
   const rows = def.rows, h = rows.length, w = Math.max(...rows.map(r => r.length));
-  const grid = [], ent = { fruit: [], stones: [], checkpoints: [], snakes: [], plants: [], vines: [], goal: null, start: null };
+  const grid = [], ent = { fruit: [], stones: [], checkpoints: [], snakes: [], plants: [], vines: [], cats: [], monkeys: [], goal: null, start: null };
   for (let r = 0; r < h; r++) {
     const row = [];
     for (let c = 0; c < w; c++) {
@@ -381,6 +392,8 @@ function parseLevel(def) {
         case 'P': ent.start = { x: x + T / 2, y: y + T }; break;
         case 'E': ent.goal = { x: x + T / 2, y: y + T }; break;
         case 's': ent.snakes.push({ x0: x + 7, x: x + 7, y: y + T - 22, w: 34, h: 22, dir: -1, alive: true, respawn: 0, t: 0 }); break;
+        case 'j': case 'l': ent.cats.push(makeCat(ch === 'j' ? 'jaguar' : 'leopard', x + T / 2, y + T)); break;
+        case 'k': ent.monkeys.push({ x: x + T / 2, y: y + T / 2, t: 0, st: 0, state: 'idle', cool: 1.5, alive: true, respawn: 0, face: -1 }); break;
         case 'p': ent.plants.push({ x: x + T / 2, y: y + T, t: (c % 5) * 0.4 }); break;
         case 'V': {
           let n = 0; while (rows[r + 1 + n] && rows[r + 1 + n][c] === '|') n++;
@@ -406,7 +419,7 @@ const oneWay = ch => ch === '-' || ch === 'M';
 // Player
 // ======================================================================
 const P = { x: 0, y: 0, w: 26, h: 40, vx: 0, vy: 0, face: 1, grounded: false, coyote: 0, buffer: 0, jumpCut: true,
-  vine: null, lastVine: null, r: 0, theta: 0, omega: 0, grabCool: 0, inv: 0, hearts: 3, sx: 1, sy: 1, run: 0, blink: 2, airT: 0,
+  vine: null, lastVine: null, r: 0, climbPh: 0, slideOff: 0, theta: 0, omega: 0, grabCool: 0, inv: 0, hearts: 3, sx: 1, sy: 1, run: 0, blink: 2, airT: 0,
   safeX: 0, safeY: 0, px: 0, py: 0 };
 let game = null; // { time, fruit, stones, respawn: {x,y}, state, deadT, winT }
 
@@ -415,7 +428,7 @@ function startLevel() {
   game = { time: 0, fruit: 0, stones: 0, respawn: { ...LV.start }, state: 'play', deadT: 0, winT: 0 };
   placePlayer(LV.start.x, LV.start.y);
   P.hearts = 3; P.inv = 0;
-  particles.length = 0; bounces.clear();
+  particles.length = 0; bounces.clear(); nuts.length = 0;
   cam.x = Math.max(0, P.x - view.w * 0.35); cam.y = LV.pxH - view.h;
   clampCam(); cam.px = cam.x; cam.py = cam.y;
   paused = false;
@@ -548,7 +561,8 @@ function respawnAtCheckpoint() {
 }
 
 // ---------- Update ----------
-const input = { left: false, right: false, jump: false };
+const input = { left: false, right: false, jump: false, up: false, down: false };
+let hintedClimb = false, lastOnVine = false;
 function pressJump() { P.buffer = PHYS.buffer; }
 
 function step(dt) {
@@ -561,7 +575,7 @@ function step(dt) {
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   if (dir) P.face = dir;
 
-  if (P.vine) stepVine(dt, dir);
+  if (P.vine) stepVine(dt, dir, (input.down ? 1 : 0) - (input.up ? 1 : 0));
   else {
     // Horizontal
     const target = dir * PHYS.run;
@@ -646,6 +660,21 @@ function step(dt) {
     } else { Sfx.hiss(); hurt(s.x + s.w / 2); }
   }
   for (const p of LV.plants) if (plantOpen(p) && overlap(P.x + 3, P.y, P.w - 6, P.h, p.x - 18, p.y - 46, 36, 46)) hurt(p.x);
+  for (const c of LV.cats) if (c.alive && overlap(P.x + 3, P.y + 2, P.w - 6, P.h - 2, c.x + 4, c.y + 4, c.w - 8, c.h - 4)) {
+    if (P.vy > 0 && P.py + P.h <= c.y + 16 && !P.vine) {
+      defeat(c, c.x + c.w / 2, c.y + c.h / 2); P.vy = -PHYS.stomp * 1.1; P.jumpCut = !input.jump; P.sx = 0.85; P.sy = 1.2;
+    } else { Sfx.growl(); hurt(c.x + c.w / 2); }
+  }
+  for (const m of LV.monkeys) if (m.alive && overlap(P.x + 3, P.y + 2, P.w - 6, P.h - 2, m.x - 13, m.y - 22, 26, 36)) {
+    if (P.vy > 0 && P.py + P.h <= m.y - 8) { defeat(m, m.x, m.y); P.vy = -PHYS.stomp; }
+    else hurt(m.x);
+  }
+  for (let i = nuts.length - 1; i >= 0; i--) {
+    const n = nuts[i];
+    if (overlap(P.x + 2, P.y + 2, P.w - 4, P.h - 2, n.x - 8, n.y - 8, 16, 16)) { hurt(n.x); breakNut(i); }
+  }
+  const ov = !!P.vine;
+  if (ov !== lastOnVine) { lastOnVine = ov; document.body.classList.toggle('onvine', ov); }
 }
 function approach(v, t, d) { return v < t ? Math.min(v + d, t) : Math.max(v - d, t); }
 
@@ -665,12 +694,31 @@ function tryGrabVine() {
       P.omega = (P.vx * Math.cos(P.theta) - P.vy * Math.sin(P.theta)) / P.r;
       P.vy = 0; P.buffer = 0;
       Sfx.grab(); buzz('light');
+      if (!hintedClimb) {
+        hintedClimb = true;
+        toast({ buttons: 'Use ▲ ▼ to climb · jump to let go', gestures: 'Slide up/down to climb · tap right to let go', none: '↑ ↓ to climb · Space to let go' }[settings.controls]);
+      }
       return;
     }
   }
 }
-function stepVine(dt, dir) {
+function stepVine(dt, dir, vdir) {
   const g = PHYS.gravity;
+  if (vdir) {
+    // Climb up and down the vine. Pulling in speeds up the swing (like a real pendulum).
+    const v = P.vine, nr = Math.max(26, Math.min(v.len - 2, P.r + vdir * PHYS.climb * dt));
+    if (nr !== P.r) { P.omega *= Math.min(1.6, (P.r / nr) * (P.r / nr)); P.climbPh += Math.abs(nr - P.r) * 0.2; }
+    if (vdir > 0 && P.r >= v.len - 2.01) {
+      P.slideOff += dt;
+      if (P.slideOff > 0.2) { // hold down at the bottom to drop off
+        const sp = P.r * P.omega;
+        P.vx = sp * Math.cos(P.theta); P.vy = Math.max(-sp * Math.sin(P.theta), 0);
+        P.lastVine = v; P.vine = null; P.grabCool = 0.5; P.slideOff = 0; P.jumpCut = true;
+        return;
+      }
+    } else P.slideOff = 0;
+    P.r = nr;
+  } else P.slideOff = 0;
   let alpha = -(g / P.r) * Math.sin(P.theta) + dir * PHYS.vinePump;
   P.omega += alpha * dt;
   P.omega *= (1 - PHYS.vineDamp * dt);
@@ -713,6 +761,9 @@ function updateWorld(dt) {
     if (solid(tileAt(c, rBody)) || !(solid(ground) || oneWay(ground)) || tileAt(c, rBody) === '^') s.dir *= -1;
   }
   for (const p of LV.plants) p.t += dt;
+  for (const c of LV.cats) updateCat(c, dt);
+  for (const m of LV.monkeys) updateMonkey(m, dt);
+  updateNuts(dt);
   for (const [k, t] of bounces) { if (t > 0.5) bounces.delete(k); else bounces.set(k, t + dt); }
   // Particles
   for (let i = particles.length - 1; i >= 0; i--) {
@@ -722,6 +773,132 @@ function updateWorld(dt) {
   }
   shakeAmt = Math.max(0, shakeAmt - dt * 30); hurtFlash = Math.max(0, hurtFlash - dt * 1.2);
 }
+// ---------- Big cats ----------
+// Jaguar: patrols its patch of ground, crouches (eyes flare, growl), then pounces.
+// Leopard: lurks on a ledge and drops onto you when you pass below, then hunts on the ground.
+const CATS = {
+  jaguar: { w: 64, h: 34, walk: 75, pounceVx: 560, pounceVy: 640, crouch: 0.6, sense: 5.5 * T, range: 4 * T,
+    body: '#2b2631', dark: '#1d1922', spot: 'rgba(150, 115, 80, 0.4)', belly: '#3d3743' },
+  leopard: { w: 56, h: 30, walk: 115, pounceVx: 520, pounceVy: 560, crouch: 0.45, sense: 5 * T, range: 0,
+    body: '#7a6646', dark: '#5c4c33', spot: '#241a12', belly: '#9a8868' },
+};
+function makeCat(kind, feetX, feetY) {
+  const k = CATS[kind];
+  return { kind, x0: feetX - k.w / 2, y0: feetY - k.h, x: feetX - k.w / 2, y: feetY - k.h, w: k.w, h: k.h, vx: 0, vy: 0, dir: -1,
+    state: kind === 'leopard' ? 'lurk' : 'patrol', t: 0, st: 0, cool: 0, alive: true, respawn: 0, grounded: true, drop: false,
+    minX: k.range ? feetX - k.range : null, maxX: k.range ? feetX + k.range : null };
+}
+function defeat(e, x, y) {
+  e.alive = false; e.respawn = 8;
+  poof(x, y); burst(x, y, '#6a3a80', 10); Sfx.stomp(); buzz('light');
+}
+function catMove(c, dt) {
+  c.vy = Math.min(c.vy + PHYS.gravity * dt, PHYS.maxFall);
+  c.x += c.vx * dt;
+  const r0 = Math.floor(c.y / T), r1 = Math.floor((c.y + c.h - 1) / T);
+  if (c.vx > 0) { const col = Math.floor((c.x + c.w) / T); for (let r = r0; r <= r1; r++) if (solid(tileAt(col, r))) { c.x = col * T - c.w; c.vx = 0; c.dir = -1; break; } }
+  else if (c.vx < 0) { const col = Math.floor(c.x / T); for (let r = r0; r <= r1; r++) if (solid(tileAt(col, r))) { c.x = (col + 1) * T; c.vx = 0; c.dir = 1; break; } }
+  const prevB = c.y + c.h; c.y += c.vy * dt;
+  const wasGrounded = c.grounded; c.grounded = false;
+  const cc0 = Math.floor((c.x + 4) / T), cc1 = Math.floor((c.x + c.w - 5) / T);
+  if (c.vy > 0) {
+    const r = Math.floor((c.y + c.h) / T);
+    for (let col = cc0; col <= cc1; col++) {
+      const ch = tileAt(col, r);
+      if (solid(ch) || (oneWay(ch) && prevB <= r * T + 1)) { c.y = r * T - c.h; c.vy = 0; c.grounded = true; break; }
+    }
+  } else if (c.vy < 0) {
+    const r = Math.floor(c.y / T);
+    for (let col = cc0; col <= cc1; col++) if (solid(tileAt(col, r))) { c.y = (r + 1) * T; c.vy = 0; break; }
+  }
+  if (c.grounded && !wasGrounded && c.state === 'pounce') { dust(c.x + c.w / 2, c.y + c.h, 6); Sfx.land(); }
+  const mc = Math.floor((c.x + c.w / 2) / T), mr = Math.floor((c.y + c.h * 0.6) / T);
+  if (tileAt(mc, mr) === '~') { splash(c.x + c.w / 2, c.y + c.h * 0.6); Sfx.splash(); c.alive = false; c.respawn = 8; }
+  else if (c.y > LV.pxH + 60) { c.alive = false; c.respawn = 8; }
+}
+function updateCat(c, dt) {
+  c.t += dt; c.st += dt; c.cool = Math.max(0, c.cool - dt);
+  if (!c.alive) {
+    c.respawn -= dt;
+    if (c.respawn <= 0 && Math.abs(P.x - c.x0) > T * 10) Object.assign(c, makeCat(c.kind, c.x0 + c.w / 2, c.y0 + c.h));
+    return;
+  }
+  const k = CATS[c.kind], live = game && game.state === 'play';
+  const dx = (P.x + P.w / 2) - (c.x + c.w / 2), feetDy = (P.y + P.h) - (c.y + c.h);
+  const level = live && !P.vine && Math.abs(feetDy) < T * 1.2 && Math.abs(dx) < k.sense;
+  switch (c.state) {
+    case 'lurk':
+      c.vx = 0;
+      if (live && Math.abs(dx) < 3.4 * T && feetDy > T && feetDy < 9 * T) { c.dir = Math.sign(dx) || c.dir; c.state = 'crouch'; c.st = 0; c.drop = true; Sfx.growl(); }
+      else if (level) { c.dir = Math.sign(dx) || c.dir; c.state = 'crouch'; c.st = 0; c.drop = false; Sfx.growl(); }
+      break;
+    case 'patrol': {
+      if (!c.grounded) break;
+      c.vx = c.dir * k.walk;
+      const front = c.dir > 0 ? c.x + c.w + 2 : c.x - 2;
+      const fc = Math.floor(front / T), fr = Math.floor((c.y + c.h + 2) / T), g = tileAt(fc, fr);
+      const outOfRange = c.minX != null && ((c.x < c.minX && c.dir < 0) || (c.x + c.w > c.maxX && c.dir > 0));
+      if (!(solid(g) || oneWay(g)) || tileAt(fc, fr - 1) === '^' || tileAt(fc, fr) === '^' || outOfRange) { c.dir *= -1; c.vx = c.dir * k.walk; }
+      if (level && c.cool <= 0) { c.dir = Math.sign(dx) || c.dir; c.state = 'crouch'; c.st = 0; c.vx = 0; c.drop = false; Sfx.growl(); }
+      break;
+    }
+    case 'crouch':
+      c.vx = 0;
+      if (c.st >= k.crouch) {
+        c.state = 'pounce'; c.st = 0; c.grounded = false;
+        if (c.drop) { c.vx = Math.max(-400, Math.min(400, dx * 1.7)); c.vy = -330; }
+        else { c.vx = c.dir * k.pounceVx; c.vy = -k.pounceVy; }
+        Sfx.roar(); shake(3);
+      }
+      break;
+    case 'pounce':
+      if (c.grounded && c.st > 0.08) { c.state = 'recover'; c.st = 0; if (c.kind === 'leopard') c.minX = c.maxX = null; }
+      break;
+    case 'recover':
+      c.vx = approach(c.vx, 0, 2400 * dt);
+      if (c.st > 0.9) { c.state = 'patrol'; c.cool = 1.2; c.dir = Math.sign(dx) || c.dir; }
+      break;
+  }
+  catMove(c, dt);
+}
+
+// ---------- Monkeys and coconuts ----------
+const nuts = [];
+const NUT_G = 1500;
+function updateMonkey(m, dt) {
+  m.t += dt;
+  if (!m.alive) { m.respawn -= dt; if (m.respawn <= 0 && Math.abs(P.x - m.x) > T * 12) { m.alive = true; m.state = 'idle'; m.cool = 2; } return; }
+  const dx = (P.x + P.w / 2) - m.x;
+  m.face = Math.sign(dx) || m.face;
+  m.cool -= dt;
+  const live = game && game.state === 'play';
+  if (m.state === 'idle' && m.cool <= 0 && live && Math.abs(dx) < 9 * T && P.y + P.h > m.y) { m.state = 'windup'; m.st = 0; Sfx.chatter(); }
+  else if (m.state === 'windup') {
+    m.st += dt;
+    if (m.st > 0.6) {
+      const sx = m.x + m.face * 12, sy = m.y - 16;
+      const tx = P.x + P.w / 2 + P.vx * 0.35, ty = P.y + P.h * 0.5;
+      const tf = Math.max(0.7, Math.min(1.3, Math.abs(tx - sx) / 330));
+      nuts.push({ x: sx, y: sy, vx: (tx - sx) / tf, vy: (ty - sy - 0.5 * NUT_G * tf * tf) / tf, rot: 0, life: 0 });
+      m.state = 'idle'; m.cool = 2.4; Sfx.throwNut();
+    }
+  }
+}
+function updateNuts(dt) {
+  for (let i = nuts.length - 1; i >= 0; i--) {
+    const n = nuts[i];
+    n.life += dt; n.vy += NUT_G * dt; n.x += n.vx * dt; n.y += n.vy * dt; n.rot += dt * 10;
+    const ch = tileAt(Math.floor(n.x / T), Math.floor((n.y + 7) / T));
+    if (solid(ch) || ch === '-' || n.life > 4 || n.y > LV.pxH + 40) breakNut(i);
+    else if (ch === '~') { splash(n.x, n.y); nuts.splice(i, 1); }
+  }
+}
+function breakNut(i) {
+  const n = nuts[i]; nuts.splice(i, 1);
+  for (let k = 0; k < 7; k++) addP(n.x, n.y, (Math.random() - 0.5) * 260, -120 - Math.random() * 200, 2.5 + Math.random() * 2.5, k % 2 ? '#4a3220' : '#e8dcc0', 0.6, 1300);
+  Sfx.crack();
+}
+
 const PLANT_CYCLE = 2.6, PLANT_OPEN = 0.8;
 function plantOpen(p) { return (p.t % PLANT_CYCLE) > PLANT_CYCLE - PLANT_OPEN; }
 function plantWarn(p) { const ph = p.t % PLANT_CYCLE; return ph > PLANT_CYCLE - PLANT_OPEN - 0.4 && ph <= PLANT_CYCLE - PLANT_OPEN; }
@@ -810,7 +987,8 @@ function drawBackground(camX) {
   sky.addColorStop(0, '#0a1820'); sky.addColorStop(0.5, '#16302f'); sky.addColorStop(1, '#263f30');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
   const s = scale;
-  const horizon = LV ? H - (LV.pxH - cam.y - 3 * T) * s : H * 0.7;
+  // Far scenery drifts down slowly as the camera rises (parallax), so climbing up shows more sky.
+  const horizon = LV ? H * 0.35 + ((LV.pxH - 3 * T - cam.y) * s - H * 0.67) * 0.4 : H * 0.4;
   // A pale sun behind the haze, and thin light shafts.
   const sx = W * 0.72 - camX * s * 0.03, sy = H * 0.18;
   glow(sx, sy, H * 0.5, '215,235,190', 0.28);
@@ -1042,6 +1220,108 @@ function drawSnake(s) {
     ctx.moveTo(hx + d * 14, hy + 2); ctx.lineTo(hx + d * 21, hy + 2); ctx.lineTo(hx + d * 24, hy - 1); ctx.moveTo(hx + d * 21, hy + 2); ctx.lineTo(hx + d * 24, hy + 5); ctx.stroke();
   }
 }
+function drawCat(c) {
+  if (!c.alive) return;
+  const k = CATS[c.kind], w = c.w, h = c.h, cx = c.x + w / 2, by = c.y + h;
+  const crouch = c.state === 'crouch' ? Math.min(1, c.st / k.crouch) : 0;
+  const lurk = c.state === 'lurk';
+  glow(cx, by - h * 0.5, w * 0.95, RED, 0.16 + crouch * 0.3);
+  ctx.save(); ctx.translate(cx, by); ctx.scale(c.dir, 1);
+  const moving = c.grounded && Math.abs(c.vx) > 5, air = !c.grounded;
+  const ph = c.t * (moving ? Math.abs(c.vx) / 9 : 0);
+  const low = crouch * h * 0.2 + (lurk ? h * 0.12 : 0);
+  const bodyY = -h * 0.6 + low, legLen = h * 0.6 - low - 3;
+  // Tail
+  ctx.strokeStyle = k.body; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  const tw = Math.sin(c.t * (crouch ? 14 : 3)) * (crouch ? 6 : 4);
+  ctx.beginPath(); ctx.moveTo(-w * 0.36, bodyY - 2); ctx.quadraticCurveTo(-w * 0.62, bodyY + 2 + tw, -w * 0.62, bodyY - 14 - tw);
+  ctx.stroke();
+  // Legs (far pair darker)
+  const leg = (lx, a, col) => { ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(lx, bodyY + 4); ctx.lineTo(lx + Math.sin(a) * legLen, bodyY + 4 + Math.cos(a) * legLen); ctx.stroke(); };
+  const la = o => air ? (c.vy < 0 ? o * 0.9 : o * 0.5) : moving ? Math.sin(ph + (o > 0 ? 0 : Math.PI)) * 0.6 : 0;
+  leg(-w * 0.24, la(-1) + 0.15, k.dark); leg(w * 0.26, la(1) - 0.15, k.dark);
+  // Body
+  ctx.fillStyle = k.body; ctx.beginPath(); ctx.ellipse(0, bodyY, w * 0.4, h * 0.27, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = k.belly; ctx.beginPath(); ctx.ellipse(2, bodyY + h * 0.13, w * 0.28, h * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = k.spot; ctx.fillStyle = k.spot; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 9; i++) {
+    const sx = -w * 0.3 + i * w * 0.07, sy = bodyY - 5 + ((i * 5) % 3) * 4;
+    ctx.beginPath(); ctx.arc(sx, sy, 2.4, 0, Math.PI * 2); c.kind === 'leopard' ? ctx.stroke() : ctx.fill();
+  }
+  leg(-w * 0.3, la(-1) - 0.1, k.body); leg(w * 0.2, la(1) + 0.1, k.body);
+  // Head
+  const hx = w * 0.4, hy = bodyY - h * 0.18 + crouch * h * 0.1;
+  ctx.fillStyle = k.body; ctx.beginPath(); ctx.arc(hx, hy, h * 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx - 8, hy - h * 0.18); ctx.lineTo(hx - 6, hy - h * 0.42); ctx.lineTo(hx - 1, hy - h * 0.24); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx + 1, hy - h * 0.24); ctx.lineTo(hx + 4, hy - h * 0.44); ctx.lineTo(hx + 8, hy - h * 0.2); ctx.fill();
+  ctx.fillStyle = k.belly; ctx.beginPath(); ctx.ellipse(hx + h * 0.22, hy + 3, h * 0.16, h * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#120a10'; ctx.beginPath(); ctx.arc(hx + h * 0.35, hy + 1, 1.8, 0, Math.PI * 2); ctx.fill();
+  const ey = hy - 3, ex = hx + 4;
+  glow(ex, ey, 9 + crouch * 10, '255,60,60', 0.7 + crouch * 0.3);
+  ctx.fillStyle = '#ff4040'; ctx.beginPath(); ctx.ellipse(ex, ey, 2.8, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#120a10'; ctx.fillRect(ex - 0.5, ey - 1.8, 1, 3.6);
+  ctx.strokeStyle = '#120a10'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(ex - 4, ey - 4); ctx.lineTo(ex + 3, ey - 2.5); ctx.stroke();
+  if (crouch > 0.3 || c.state === 'pounce') {
+    ctx.fillStyle = '#5a0f1f'; ctx.beginPath(); ctx.ellipse(hx + h * 0.2, hy + 7, 5, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f4efe6';
+    ctx.beginPath(); ctx.moveTo(hx + h * 0.1, hy + 5); ctx.lineTo(hx + h * 0.13, hy + 9); ctx.lineTo(hx + h * 0.17, hy + 5); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(hx + h * 0.25, hy + 5); ctx.lineTo(hx + h * 0.28, hy + 9); ctx.lineTo(hx + h * 0.31, hy + 5); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawMonkey(m) {
+  // Branch it sits on, hanging from the canopy
+  ctx.strokeStyle = '#1b130d'; ctx.lineCap = 'round';
+  ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(m.x - 50, m.y + 14); ctx.lineTo(m.x - 50, m.y - 400); ctx.moveTo(m.x + 46, m.y + 12); ctx.lineTo(m.x + 46, m.y - 400); ctx.stroke();
+  ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m.x - 64, m.y + 16); ctx.quadraticCurveTo(m.x, m.y + 22, m.x + 60, m.y + 12); ctx.stroke();
+  ctx.fillStyle = '#10241a';
+  [[-66, 10, 14], [-52, 4, 12], [62, 6, 14], [50, 0, 11]].forEach(([dx, dy, r]) => { ctx.beginPath(); ctx.arc(m.x + dx, m.y + dy, r, 0, Math.PI * 2); ctx.fill(); });
+  if (!m.alive) return;
+  const f = m.face, wind = m.state === 'windup' ? Math.min(1, m.st / 0.6) : 0;
+  glow(m.x, m.y - 6, 44, RED, 0.16 + wind * 0.25);
+  ctx.save(); ctx.translate(m.x, m.y); ctx.scale(f, 1);
+  const bob = Math.sin(m.t * 3) * 1.2;
+  // Tail curling below the branch
+  ctx.strokeStyle = '#2e2522'; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(-9, 6); ctx.bezierCurveTo(-22, 30, -2, 44, -10, 30 + Math.sin(m.t * 2) * 3); ctx.stroke();
+  // Legs dangling over the branch
+  ctx.strokeStyle = '#2e2522'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(-4, 10); ctx.lineTo(-2 + Math.sin(m.t * 2) * 2, 24); ctx.moveTo(5, 10); ctx.lineTo(8 + Math.sin(m.t * 2 + 1) * 2, 24); ctx.stroke();
+  // Body
+  ctx.fillStyle = '#3a302c'; ctx.beginPath(); ctx.ellipse(0, bob, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a4a40'; ctx.beginPath(); ctx.ellipse(3, 3 + bob, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // Throwing arm (back) with a coconut during the wind-up
+  ctx.strokeStyle = '#3a302c'; ctx.lineWidth = 5;
+  if (wind) {
+    const ax = -6 - wind * 10, ay = -14 - wind * 10;
+    ctx.beginPath(); ctx.moveTo(-4, -6 + bob); ctx.lineTo(ax, ay); ctx.stroke();
+    drawNutAt(ax - 2, ay - 4, m.t * 4);
+  } else { ctx.beginPath(); ctx.moveTo(-6, -4 + bob); ctx.lineTo(-12, 12); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(6, -4 + bob); ctx.lineTo(12, 12); ctx.stroke();
+  // Head
+  const hy = -18 + bob;
+  ctx.fillStyle = '#3a302c'; ctx.beginPath(); ctx.arc(2, hy, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-7, hy - 1, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#7a6050'; ctx.beginPath(); ctx.ellipse(5, hy + 2, 6.5, 6, 0, 0, Math.PI * 2); ctx.fill();
+  glow(6, hy - 2, 8 + wind * 6, '255,60,60', 0.7);
+  ctx.fillStyle = '#ff4040'; ctx.beginPath(); ctx.arc(4, hy - 2, 1.6, 0, Math.PI * 2); ctx.arc(8.5, hy - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(2, hy - 5.5); ctx.lineTo(10, hy - 4.5); ctx.stroke();
+  ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.ellipse(7, hy + 5, 2.5, wind ? 2 : 1, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawNutAt(x, y, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = '#3a2616'; ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5c3d22'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-6, -2); ctx.lineTo(6, 2); ctx.moveTo(-4, 4); ctx.lineTo(5, -4); ctx.stroke();
+  ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.arc(2, -2, 1.2, 0, Math.PI * 2); ctx.arc(-1, -3, 1.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawNut(n) {
+  glow(n.x, n.y, 22, RED, 0.3);
+  ctx.strokeStyle = 'rgba(255, 60, 70, 0.35)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(n.x - n.vx * 0.05, n.y - n.vy * 0.05); ctx.stroke();
+  drawNutAt(n.x, n.y, n.rot);
+}
 function drawPlant(p) {
   // Threat: a thorny snapper that glows red before it bites.
   const open = plantOpen(p), warn = plantWarn(p);
@@ -1131,7 +1411,9 @@ function drawJuno(x, y) {
   if (onVine) {
     const sw = Math.max(-0.5, Math.min(0.5, P.omega * 0.25));
     fThigh = 0.25 + sw; fBend = 0.5; bThigh = -0.1 + sw * 0.6; bBend = 0.35;
-    fArm = Math.PI + 0.16; fElb = 0; bArm = Math.PI + 0.3; bElb = 0;
+    const cl = Math.sin(P.climbPh) * 0.22;
+    fArm = Math.PI + 0.16 + cl; fElb = 0; bArm = Math.PI + 0.3 - cl; bElb = 0;
+    fThigh += cl * 0.8; bThigh -= cl * 0.8;
   } else if (airborne) {
     if (P.vy < 0) { fThigh = 0.9; fBend = 1.5; bThigh = -0.35; bBend = 0.8; fArm = 1.75; fElb = 0.7; bArm = -0.9; bElb = 0.6; }
     else { fThigh = 0.45; fBend = 0.5; bThigh = -0.2; bBend = 0.4; fArm = 1.9; fElb = 0.4; bArm = -1.2; bElb = 0.3; }
@@ -1266,6 +1548,9 @@ function render(alpha) {
   for (const f of LV.fruit) if (!f.taken && inView(f.x)) drawFruit(f);
   for (const s of LV.stones) if (!s.taken && inView(s.x)) drawStone(s);
   for (const s of LV.snakes) if (inView(s.x)) drawSnake(s);
+  for (const c of LV.cats) if (inView(c.x, 160)) drawCat(c);
+  for (const m of LV.monkeys) if (inView(m.x, 160)) drawMonkey(m);
+  for (const n of nuts) drawNut(n);
   const px = P.vine ? P.x : P.px + (P.x - P.px) * alpha, py = P.vine ? P.y : P.py + (P.y - P.py) * alpha;
   if (game && (game.state !== 'respawn' || game.deadT > 0.35)) {
     glow(px + P.w / 2, py + P.h * 0.6, 110, '255,205,130', 0.14); // Juno's lantern light
@@ -1319,9 +1604,9 @@ function updateTitle() {
   const b = best[LEVEL_1_1.name];
   $('playSub').textContent = b ? `1-1 Emerald Canopy · ${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)} · best ${fmtTime(b.time)}` : '1-1 Emerald Canopy';
   $('controlsHint').textContent = {
-    buttons: '◀ ▶ to move · big button to jump · jump into vines to swing',
+    buttons: '◀ ▶ to move · big button to jump · ▲ ▼ to climb vines',
     gestures: 'Slide on the left to move · tap on the right to jump · hold to jump higher',
-    none: '← → move · Space jump · jump into vines to swing',
+    none: '← → move · Space / ↑ jump · ↑ ↓ climb vines',
   }[settings.controls];
   $('ctrlBtn').textContent = 'Controls: ' + { buttons: 'Buttons', gestures: 'Gestures', none: 'Keyboard' }[settings.controls];
 }
@@ -1366,7 +1651,9 @@ function onBack() {
 if (Native.app) { try { Native.app.addListener('backButton', onBack); } catch {} }
 
 // ---------- Keyboard ----------
-const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ' ': 'jump', ArrowUp: 'jump', w: 'jump', W: 'jump', z: 'jump', Z: 'jump' };
+const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ' ': 'jump', z: 'jump', Z: 'jump',
+  ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
+let upJump = false;
 addEventListener('keydown', e => {
   Sfx.unlock();
   if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { if (current() === 'pause') resume(); else pauseGame(); return; }
@@ -1374,19 +1661,27 @@ addEventListener('keydown', e => {
   const k = KEYS[e.key]; if (!k) return;
   e.preventDefault();
   if (k === 'jump' && !input.jump) pressJump();
+  // Up jumps on the ground, and climbs on a vine.
+  if (k === 'up' && !input.up && !P.vine) { if (!input.jump) pressJump(); input.jump = true; upJump = true; }
   input[k] = true;
 });
-addEventListener('keyup', e => { const k = KEYS[e.key]; if (k) input[k] = false; });
-function clearInput() { input.left = input.right = input.jump = false; touches.clear(); gest.move = null; gest.jumps.clear(); gest.dir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; refreshPad(); }
+addEventListener('keyup', e => {
+  const k = KEYS[e.key]; if (!k) return;
+  input[k] = false;
+  if (k === 'up' && upJump) { input.jump = false; upJump = false; }
+});
+function clearInput() { input.left = input.right = input.jump = false; touches.clear(); gest.move = null; gest.jumps.clear(); gest.dir = 0; gest.vdir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; refreshPad(); }
 
 // ---------- Touch buttons ----------
 const touches = new Map(); // pointerId -> 'left' | 'right' | 'jump'
 function refreshPad() {
   const v = [...touches.values()];
   input.left = v.includes('left') || gest.dir < 0; input.right = v.includes('right') || gest.dir > 0;
+  input.up = v.includes('up') || gest.vdir < 0; input.down = v.includes('down') || gest.vdir > 0;
   const j = v.includes('jump') || gest.jumps.size > 0 || gest.swipeJump;
   if (j && !input.jump) pressJump();
   input.jump = j;
+  $('bU').classList.toggle('on', input.up); $('bD').classList.toggle('on', input.down);
   $('bL').classList.toggle('on', input.left); $('bR').classList.toggle('on', input.right); $('bJ').classList.toggle('on', input.jump);
 }
 function dpadSide(e) { const r = $('dpad').getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? 'left' : 'right'; }
@@ -1396,12 +1691,13 @@ $('bJ').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.unlock();
 // ---------- Gestures ----------
 // Left half: put a thumb down and slide; the stick follows if you slide far. Flick up to jump.
 // Right half: tap to jump, hold for a higher jump.
-const gest = { move: null, dir: 0, jumps: new Set(), swipeJump: false };
+const gest = { move: null, dir: 0, vdir: 0, jumps: new Set(), swipeJump: false };
 const STICK_R = 48, DEAD = 12;
 function placeStick(m) {
   const st = $('stick'); st.style.display = 'block'; st.style.left = m.ox + 'px'; st.style.top = m.oy + 'px';
   const dx = Math.max(-STICK_R, Math.min(STICK_R, m.x - m.ox));
-  $('knob').style.transform = `translateX(${dx}px)`;
+  const dy = P.vine ? Math.max(-STICK_R, Math.min(STICK_R, (m.y ?? m.oy) - m.oy)) : 0;
+  $('knob').style.transform = `translate(${dx}px, ${dy}px)`;
 }
 $('gest').addEventListener('pointerdown', e => {
   e.preventDefault(); Sfx.unlock();
@@ -1414,25 +1710,31 @@ $('gest').addEventListener('pointerdown', e => {
 });
 $('gest').addEventListener('pointermove', e => {
   const m = gest.move; if (!m || m.id !== e.pointerId) return;
-  m.x = e.clientX;
+  m.x = e.clientX; m.y = e.clientY;
   let dx = m.x - m.ox;
+  let dy = m.y - m.oy;
+  if (Math.abs(dy) > STICK_R) { m.oy = m.y - Math.sign(dy) * STICK_R; dy = Math.sign(dy) * STICK_R; }
+  gest.vdir = P.vine && Math.abs(dy) > 18 ? Math.sign(dy) : 0;
   if (Math.abs(dx) > STICK_R) { m.ox = m.x - Math.sign(dx) * STICK_R; dx = Math.sign(dx) * STICK_R; }
   gest.dir = Math.abs(dx) > DEAD ? Math.sign(dx) : 0;
   // Quick upward flick on the move thumb also jumps (held until the thumb comes back down or lifts).
   const now = performance.now();
-  if (!gest.swipeJump && m.sy - e.clientY > 40 && now - m.t < 260) gest.swipeJump = true;
+  if (!P.vine && !gest.swipeJump && m.sy - e.clientY > 40 && now - m.t < 260) gest.swipeJump = true;
   if (gest.swipeJump && e.clientY - (m.sy - 40) > 30) { gest.swipeJump = false; }
   if (now - m.t > 260 && !gest.swipeJump) { m.t = now; m.sy = e.clientY; }
   placeStick(m); refreshPad();
 });
 function gestUp(e) {
-  if (gest.move && gest.move.id === e.pointerId) { gest.move = null; gest.dir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; }
+  if (gest.move && gest.move.id === e.pointerId) { gest.move = null; gest.dir = 0; gest.vdir = 0; gest.swipeJump = false; $('stick').style.display = 'none'; }
   gest.jumps.delete(e.pointerId); refreshPad();
 }
 $('gest').addEventListener('pointerup', gestUp);
 $('gest').addEventListener('pointercancel', gestUp);
 
-for (const el of [$('dpad'), $('bJ')]) {
+for (const [id, val] of [['bU', 'up'], ['bD', 'down']]) {
+  $(id).addEventListener('pointerdown', e => { e.preventDefault(); try { $(id).setPointerCapture(e.pointerId); } catch {} touches.set(e.pointerId, val); refreshPad(); });
+}
+for (const el of [$('dpad'), $('bJ'), $('bU'), $('bD')]) {
   const up = e => { touches.delete(e.pointerId); refreshPad(); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
@@ -1456,7 +1758,7 @@ function frame(ts) {
 addEventListener('resize', resize);
 
 // Test hook
-window.__cq = { get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
+window.__cq = { nuts, get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
 
 applySettings();
 resize();
