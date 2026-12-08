@@ -149,7 +149,7 @@
     <button class="btn" id="playBtn">Play<small id="playSub">1-1 Emerald Canopy</small></button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.1.0 · feel test</div>
+  <div class="version">v0.1.1 · feel test</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -226,7 +226,8 @@ const LEVEL_1_1 = {
 const T = 48;
 const PHYS = {
   gravity: 2600, fallMult: 1.15, maxFall: 1100,
-  run: 330, accelGround: 2800, accelAir: 1800, friction: 3200, airDrag: 500,
+  run: 370, accelGround: 3000, accelAir: 2000, friction: 3200, airDrag: 260,
+  jumpPush: 1.3,
   jump: 950, jumpCut: 0.5, coyote: 0.1, buffer: 0.12,
   bounce: 1250, stomp: 650,
   vinePump: 3.4, vineDamp: 0.12, vineMaxAngle: 1.4, vineRelease: 520, vineGrabDist: 22, vineCooldown: 0.3,
@@ -482,6 +483,8 @@ function step(dt) {
     // Jump (buffered, with coyote time)
     if (P.buffer > 0 && (P.grounded || P.coyote > 0)) {
       P.vy = -PHYS.jump; P.grounded = false; P.coyote = 0; P.buffer = 0; P.jumpCut = false;
+      // A running jump gets a forward push, so jumps carry Juno across instead of straight up.
+      if (dir) P.vx = dir * Math.max(Math.abs(P.vx) * (Math.sign(P.vx) === dir ? 1 : 0), PHYS.run * 0.8) * PHYS.jumpPush;
       P.sx = 0.85; P.sy = 1.2; Sfx.jump(); dust(P.x + P.w / 2, P.y + P.h, 3);
     }
     if (!input.jump && P.vy < 0 && !P.jumpCut) { P.vy *= PHYS.jumpCut; P.jumpCut = true; }
