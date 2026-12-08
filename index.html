@@ -129,6 +129,35 @@
   .toggle { display: flex; justify-content: space-between; align-items: center; font-weight: 800; padding: 2px 0; }
   .toggle input { width: 22px; height: 22px; accent-color: var(--leaf); }
 
+  .mapWrap { width: min(760px, 100%); display: flex; flex-direction: column; gap: 14px; }
+  .mapHead { display: flex; align-items: center; gap: 12px; text-align: left; }
+  .mapHead .btn { width: 52px; flex: none; padding: 0; background: var(--glass); }
+  .mapHead h2 { color: var(--ink); text-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+  .trail { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .trail::before { content: ''; position: absolute; left: 10%; right: 10%; top: 44px; border-top: 3px dashed rgba(255, 212, 100, 0.35); }
+  .node { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; color: var(--ink); font: inherit; cursor: pointer; padding: 0; }
+  .node .disc { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; font-weight: 900;
+    background: radial-gradient(circle at 35% 30%, #3c6b4a, #1c3a28); border: 3px solid rgba(255, 212, 100, 0.55);
+    box-shadow: 0 0 22px rgba(255, 200, 80, 0.25), 0 8px 18px rgba(0,0,0,0.4); }
+  .node.next .disc { border-color: #ffd23f; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 34px rgba(255, 210, 90, 0.6), 0 8px 18px rgba(0,0,0,0.4); } }
+  .node.locked { cursor: default; }
+  .node.locked .disc { background: #18241e; border-color: rgba(255,255,255,0.12); color: rgba(255,255,255,0.35); box-shadow: none; }
+  .node .nm { font-size: 13px; font-weight: 800; line-height: 1.15; text-shadow: 0 1px 4px rgba(0,0,0,0.6); }
+  .node .st { font-size: 15px; letter-spacing: 2px; color: rgba(255,255,255,0.2); }
+  .node .st .on { color: #ffd23f; text-shadow: 0 0 8px rgba(255, 200, 80, 0.7); }
+  .node .bt { font-size: 11px; color: var(--ink-dim); font-weight: 700; min-height: 13px; }
+  @media (max-width: 560px) { .node .disc { width: 62px; height: 62px; font-size: 20px; } .trail::before { top: 31px; } .node .nm { font-size: 11px; } }
+  @media (max-height: 480px) {
+    .overlay { padding: 10px; }
+    .card { padding: 14px 16px; gap: 7px; border-radius: 20px; }
+    .card h2 { font-size: 21px; }
+    .stars { font-size: 32px; }
+    .card .btn { height: 42px; font-size: 16px; }
+    .starRules { font-size: 11px; line-height: 1.35; }
+    .results { gap: 1px 12px; font-size: 14px; }
+    .toggle { padding: 0; }
+  }
   #rotate {
     position: fixed; left: 50%; bottom: calc(var(--safe-b) + 130px); transform: translateX(-50%); z-index: 3;
     background: var(--glass); border-radius: 14px; padding: 8px 14px; font-weight: 800; font-size: 13px;
@@ -177,10 +206,11 @@
   <div class="tagline">Help Juno bring the Sun Stones home</div>
   <div class="titleBtns">
     <button class="btn" id="playBtn">Play<small id="playSub">1-1 Emerald Canopy</small></button>
+    <button class="btn ghost" id="levelsBtn" style="height:44px;font-size:15px;background:var(--glass)">Levels</button>
     <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:var(--glass)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.2.2 · feel test</div>
+  <div class="version">v0.3.0 · World 1</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -189,7 +219,7 @@
     <button class="btn" id="resumeBtn">Resume</button>
     <div class="row2">
       <button class="btn ghost" id="restartBtn">Restart</button>
-      <button class="btn ghost" id="quitBtn">Title</button>
+      <button class="btn ghost" id="quitBtn">Levels</button>
     </div>
     <label class="toggle">Sound <input type="checkbox" id="optSound"></label>
     <label class="toggle">Vibration <input type="checkbox" id="optVibe"></label>
@@ -201,7 +231,7 @@
 
 <div class="overlay" id="win">
   <div class="card">
-    <h2>Level complete!</h2>
+    <h2 id="winTitle">Level complete!</h2>
     <div class="stars" id="winStars"></div>
     <div class="results">
       <span>Time</span><span id="rTime"></span>
@@ -209,11 +239,19 @@
       <span>Sun Stones</span><span id="rStones"></span>
     </div>
     <div class="starRules">★ Finish the level · ★ Find all 3 Sun Stones · ★ Finish in under <span id="rTarget"></span></div>
+    <button class="btn" id="nextBtn">Next level ▶</button>
     <div class="row2">
-      <button class="btn" id="replayBtn">Play again</button>
-      <button class="btn ghost" id="winTitleBtn">Title</button>
+      <button class="btn ghost" id="replayBtn">Play again</button>
+      <button class="btn ghost" id="winTitleBtn">Levels</button>
     </div>
-    <div class="sub">More levels are coming in the next update.</div>
+    <div class="sub" id="winSub"></div>
+  </div>
+</div>
+
+<div class="overlay" id="map">
+  <div class="mapWrap">
+    <div class="mapHead"><button class="btn ghost" id="mapBack" aria-label="Back">◀</button><div><h2 id="mapWorld"></h2><div class="sub" id="mapStars"></div></div></div>
+    <div class="trail" id="trail"></div>
   </div>
 </div>
 
@@ -233,25 +271,115 @@
 //   j jaguar (patrols, pounces)   l leopard (lurks on a ledge, drops on you)   k monkey (throws coconuts)
 // ======================================================================
 const LEVEL_1_1 = {
-  name: '1-1 Emerald Canopy',
+  id: '1-1', name: 'Emerald Canopy',
   targetTime: 75,
   rows: [
   '                                                                                                                                     S                   ',
   '                                                                                                                  V    V    V       ---                  ',
   '                                                          V   V                                                   |    |    |                            ',
-  '                                          o S ol          |   |            k                             S        |    |    |                            ',
+  '                                          o S o           |   |                                          S        |    |    |                            ',
   '                                         #######          |   |                                         ---       |    |    |           ---              ',
   '                                         #######          |   |                                                   |    |    |                            ',
   '                                                          |   |                                     ---           |    |    |                            ',
   '                        o                                 |   |                                                 o    o    o    o                         ',
   '      o  o  o          o o                              o   o   o                   o o         ---                                                      ',
   '                                                                                                                                                         ',
-  '  P              ##                  M                                         s    ^^      C        p                                M     j   o  E     ',
+  '  P              ##                  M                                         s    ^^      C        p                                M         o  E     ',
   '#######################    ############################            #############################################               ##########################',
   '#######################    ############################~~~~~~~~~~~~#############################################^^^^^^^^^^^^^^^##########################',
   '#######################    ############################~~~~~~~~~~~~######################################################################################',
   ],
 };
+const LEVEL_1_2 = {
+  id: '1-2', name: 'Monkey Grove',
+  targetTime: 85,
+  rows: [
+  '                              V                                                                                                                       ',
+  '                          S   |          S                                           V                                                                ',
+  '                         ---  |         ---                                          |                                         S                      ',
+  '                   k          |     o   o   o       o   o           k                |                    k                                           ',
+  '                              |                 s                                    |                                        ---                     ',
+  '                              |   #########################                          |                                    o                           ',
+  '                              |   #########################                          |                                   ---                          ',
+  '                              |   #########################                        o | o o                           o                                ',
+  '      o o o o                 |   #########################      o o   o             |                o o   o o     ---                   o o o       ',
+  '                    o  o  o   |   #########################                                                                                           ',
+  '  P              s                #########################   C                                   p              s                   ^^           E   ',
+  '#################################################################################           ##########################################################',
+  '#################################################################################~~~~~~~~~~~##########################################################',
+  '#################################################################################~~~~~~~~~~~##########################################################',
+  ],
+};
+const LEVEL_1_3 = {
+  id: '1-3', name: 'Mushroom Hollow',
+  targetTime: 85,
+  rows: [
+  '                                                                                                                                                           ',
+  '                                                                                    V                                                                      ',
+  '                                                                                    |                                                                      ',
+  '                                                                                    |                                                                      ',
+  '                        o                                  l                        |                        oo S  l                            S          ',
+  '                     o     o            S  l           ------                       |        o              #########                         ----         ',
+  '                              o       #######                                       |  o  o                 #########                                      ',
+  '                                      #######                                       |                                                 o                    ',
+  '      o o o o                                                       o o o                                                   o o                            ',
+  '                                              o o      o o o                        o                                                             o o      ',
+  '  P                  M     M       M                s           C          s              M             M                 p     s    ^^^    M          E   ',
+  '#################               #################################################               ###########################################################',
+  '#################^^^^^^^^^^^^^^^#################################################~~~~~~~~~~~~~~~###########################################################',
+  '#################################################################################~~~~~~~~~~~~~~~###########################################################',
+  ],
+};
+const LEVEL_1_4 = {
+  id: '1-4', name: 'Jaguar Ridge',
+  targetTime: 95,
+  rows: [
+  '                                                                                                                                                                     ',
+  '                                            V    V    V                                  V         V         V                                                       ',
+  '                                            |    |    |                                  |    V    |    V    |                                                       ',
+  '                                            |    | S  |                       k          |    |    |    |    |                                      S                ',
+  '                                            |    |    |                                  |    |    |    |    |                   S                 ---               ',
+  '                                            |    |    |                                  |    |    |    |    |                                                       ',
+  '                                            |    |    |                                  |    |    |    |    |                  ---                                  ',
+  '                          o o o               o    o    o                                  o    o  | o    o    o                                                     ',
+  '      o o     o o        ------                                  o o        o   o                                           ---     o     o                o o       ',
+  '                                                                                                                                                                     ',
+  '  P       s                 j                                C          j                                             C   p             j     ^^      M          E   ',
+  '#########################################                  ###########################                              #################################################',
+  '#########################################^^^^^^^^^^^^^^^^^^###########################^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^#################################################',
+  '#####################################################################################################################################################################',
+  ],
+};
+const LEVEL_1_5 = {
+  id: '1-5', name: 'Sunfall Summit',
+  targetTime: 120,
+  rows: [
+  '                                                                                                                                                      ',
+  '                                                                                                                    o       o       o                 ',
+  '                                                                                          S          k               C  p       j        E            ',
+  '                                                                                         ---  V               o   ###########################         ',
+  '                                                                                              |              ---  ###########################         ',
+  '                                                                                              |    o  o                                               ',
+  '                                                                                              |         s                                             ',
+  '                                                                                              |   #########                                           ',
+  '                                                                                              |   #########                                           ',
+  '                                                                V    V                        |                                                       ',
+  '                                                                |    |                        |                                                       ',
+  '                    k                                           |    |                        |                                                       ',
+  '                                                                |    |                  o                                                             ',
+  '                                             S   l              |    |                #####                                                           ',
+  '                                            #######             |    |                                                                                ',
+  '                                            #######            o  o  o o         o                                                                    ',
+  '      o o                             o                                         ----                                                                  ',
+  '                 o o   o                            o o                                                                                            S  ',
+  '  P         s                            M               j                 C  p                                                                ^^^    ',
+  '###############################     #########################            #############################################################################',
+  '###############################~~~~~#########################~~~~~~~~~~~~#############################################################################',
+  '###############################~~~~~#########################~~~~~~~~~~~~#############################################################################',
+  ],
+};
+const LEVELS = [LEVEL_1_1, LEVEL_1_2, LEVEL_1_3, LEVEL_1_4, LEVEL_1_5];
+const WORLD_NAME = 'World 1 · Emerald Canopy';
 
 // ======================================================================
 // Tuning (world units: one tile = 48)
@@ -281,6 +409,7 @@ const settings = Object.assign({ sound: true, vibe: true, touch: isTouch, reduce
 if (!settings.controls) settings.controls = settings.touch ? 'buttons' : 'none';
 const saveSettings = () => store.set('cq.settings', settings);
 const best = store.get('cq.best', {});
+if (best['1-1 Emerald Canopy'] && !best['1-1']) { best['1-1'] = best['1-1 Emerald Canopy']; delete best['1-1 Emerald Canopy']; }
 
 const Native = {
   haptics: (typeof capacitorHaptics !== 'undefined' && capacitorHaptics.Haptics) || null,
@@ -430,8 +559,12 @@ const P = { x: 0, y: 0, w: 26, h: 40, vx: 0, vy: 0, face: 1, grounded: false, co
   safeX: 0, safeY: 0, px: 0, py: 0 };
 let game = null; // { time, fruit, stones, respawn: {x,y}, state, deadT, winT }
 
-function startLevel() {
-  LV = parseLevel(LEVEL_1_1);
+let levelIdx = 0;
+const isUnlocked = i => i === 0 || !!best[LEVELS[i - 1].id];
+function nextLevelIdx() { for (let i = 0; i < LEVELS.length; i++) if (!best[LEVELS[i].id]) return i; return LEVELS.length - 1; }
+function startLevel(i = levelIdx) {
+  levelIdx = i;
+  LV = parseLevel(LEVELS[i]);
   game = { time: 0, fruit: 0, stones: 0, respawn: { ...LV.start }, state: 'play', deadT: 0, winT: 0 };
   placePlayer(LV.start.x, LV.start.y);
   P.hearts = 3; P.inv = 0;
@@ -440,6 +573,7 @@ function startLevel() {
   clampCam(); cam.px = cam.x; cam.py = cam.y;
   paused = false;
   updateHud(true);
+  toast(`${LV.def.id} ${LV.def.name}`);
 }
 function placePlayer(feetX, feetY) {
   P.x = feetX - P.w / 2; P.y = feetY - P.h; P.vx = 0; P.vy = 0; P.vine = null; P.grounded = false;
@@ -1008,7 +1142,7 @@ function winLevel() {
   Sfx.win(); buzz('heavy');
   for (let i = 0; i < 5; i++) setTimeout(() => burst(LV.goal.x + (Math.random() - 0.5) * 120, LV.goal.y - 80 - Math.random() * 60, ['#ffd23f', '#ffe9a0', '#ffc24a', '#ffffff'][i % 4], 20), i * 120);
   const t = game.time, stars = 1 + (game.stones === 3 ? 1 : 0) + (t <= LV.def.targetTime ? 1 : 0);
-  const key = LV.def.name, prev = best[key] || {};
+  const key = LV.def.id, prev = best[key] || {};
   best[key] = { stars: Math.max(prev.stars || 0, stars), time: Math.min(prev.time || Infinity, t), fruit: Math.max(prev.fruit || 0, game.fruit) };
   store.set('cq.best', best);
   setTimeout(() => {
@@ -1017,6 +1151,10 @@ function winLevel() {
     $('rFruit').textContent = `${game.fruit} / ${LV.fruit.length}`;
     $('rStones').textContent = `${game.stones} / 3`;
     $('rTarget').textContent = fmtTime(LV.def.targetTime);
+    const last = levelIdx === LEVELS.length - 1;
+    $('winTitle').textContent = last ? 'World 1 complete!' : `${LV.def.id} complete!`;
+    $('nextBtn').style.display = last ? 'none' : '';
+    $('winSub').textContent = last ? 'You brought the Sun Stones home. World 2 is coming in a future update.' : `Next: ${LEVELS[levelIdx + 1].id} ${LEVELS[levelIdx + 1].name}`;
     show('win');
   }, 1300);
 }
@@ -1690,7 +1828,7 @@ function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); retu
 let toastTimer = 0;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1400); }
 
-const overlays = ['title', 'pause', 'win'];
+const overlays = ['title', 'pause', 'win', 'map'];
 let paused = true;
 function show(id) {
   for (const o of overlays) $(o).classList.toggle('show', o === id);
@@ -1700,16 +1838,16 @@ function show(id) {
   $('hud').style.visibility = id === 'title' ? 'hidden' : 'visible';
 }
 function current() { return overlays.find(o => $(o).classList.contains('show')) || null; }
-function play() {
-  Sfx.unlock(); startLevel(); show(null); last = performance.now(); acc = 0; clearInput();
+function play(i = levelIdx) {
+  Sfx.unlock(); startLevel(i); show(null); last = performance.now(); acc = 0; clearInput();
   const h = $('gestHint'); h.classList.remove('show'); void h.offsetWidth; h.classList.add('show');
 }
 function pauseGame() { if (!current() && game && game.state !== 'win') { syncToggles(); show('pause'); clearInput(); } }
 function resume() { show(null); last = performance.now(); acc = 0; }
 function toTitle() { show('title'); updateTitle(); }
 function updateTitle() {
-  const b = best[LEVEL_1_1.name];
-  $('playSub').textContent = b ? `1-1 Emerald Canopy · ${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)} · best ${fmtTime(b.time)}` : '1-1 Emerald Canopy';
+  const i = nextLevelIdx(), L = LEVELS[i], b = best[L.id];
+  $('playSub').textContent = b ? `${L.id} ${L.name} · ${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)}` : `${L.id} ${L.name}`;
   $('controlsHint').textContent = {
     buttons: '◀ ▶ move · big button jump · knife button throws · ▲ ▼ climb vines',
     gestures: 'Slide left side to move · tap right side to jump · knife button throws',
@@ -1733,7 +1871,25 @@ $('optControls').onclick = e => {
   settings.controls = v; saveSettings(); applySettings(); syncToggles(); updateTitle(); clearInput();
 };
 $('optReduce').onchange = e => { settings.reduce = e.target.checked; saveSettings(); };
-$('playBtn').onclick = play;
+$('playBtn').onclick = () => play(nextLevelIdx());
+$('levelsBtn').onclick = openMap;
+$('mapBack').onclick = toTitle;
+$('nextBtn').onclick = () => play(levelIdx + 1);
+function openMap() {
+  $('mapWorld').textContent = WORLD_NAME;
+  const total = LEVELS.reduce((n, L) => n + ((best[L.id] && best[L.id].stars) || 0), 0);
+  $('mapStars').textContent = `★ ${total} / ${LEVELS.length * 3}`;
+  const nx = nextLevelIdx();
+  $('trail').innerHTML = LEVELS.map((L, i) => {
+    const b = best[L.id], open = isUnlocked(i), stars = (b && b.stars) || 0;
+    return `<button class="node${open ? '' : ' locked'}${open && !b && i === nx ? ' next' : ''}" data-i="${i}" ${open ? '' : 'disabled'}>
+      <span class="disc">${open ? L.id : '🔒'}</span><span class="nm">${L.name}</span>
+      <span class="st">${[1, 2, 3].map(k => `<span class="${k <= stars ? 'on' : ''}">★</span>`).join('')}</span>
+      <span class="bt">${b ? 'best ' + fmtTime(b.time) : ''}</span></button>`;
+  }).join('');
+  show('map');
+}
+$('trail').onclick = e => { const n = e.target.closest('.node'); if (n && !n.disabled) play(+n.dataset.i); };
 $('ctrlBtn').onclick = () => {
   const order = ['buttons', 'gestures', 'none'];
   settings.controls = order[(order.indexOf(settings.controls) + 1) % 3];
@@ -1741,17 +1897,17 @@ $('ctrlBtn').onclick = () => {
 };
 $('pauseBtn').onclick = pauseGame;
 $('resumeBtn').onclick = resume;
-$('restartBtn').onclick = play;
-$('quitBtn').onclick = toTitle;
-$('replayBtn').onclick = play;
-$('winTitleBtn').onclick = toTitle;
+$('restartBtn').onclick = () => play(levelIdx);
+$('quitBtn').onclick = openMap;
+$('replayBtn').onclick = () => play(levelIdx);
+$('winTitleBtn').onclick = openMap;
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 addEventListener('blur', () => pauseGame());
 
 function onBack() {
   const o = current();
   if (o === 'pause') resume();
-  else if (o === 'win') toTitle();
+  else if (o === 'win' || o === 'map') toTitle();
   else if (o === 'title') { if (Native.app) Native.app.exitApp(); }
   else pauseGame();
 }
@@ -1765,7 +1921,7 @@ let upJump = false;
 addEventListener('keydown', e => {
   Sfx.unlock();
   if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { if (current() === 'pause') resume(); else pauseGame(); return; }
-  if (current() === 'title' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); play(); return; }
+  if (current() === 'title' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); play(nextLevelIdx()); return; }
   const k = KEYS[e.key]; if (!k) return;
   e.preventDefault();
   if (k === 'jump' && !input.jump) pressJump();
@@ -1877,13 +2033,13 @@ function frame(ts) {
 addEventListener('resize', resize);
 
 // Test hook
-window.__cq = { nuts, knives, pressThrow, get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
+window.__cq = { LEVELS, parseLevel, startLevel, openMap, get levelIdx() { return levelIdx; }, setLV(l) { LV = l; }, nuts, knives, pressThrow, get P() { return P; }, get game() { return game; }, get LV() { return LV; }, input, pressJump, step, play, PHYS, cam, view };
 
 applySettings();
 resize();
 updateTitle();
 // Show the level behind the title screen.
-LV = parseLevel(LEVEL_1_1); game = null;
+LV = parseLevel(LEVELS[0]); game = null;
 cam.x = 0; cam.y = LV.pxH - view.h; cam.px = cam.x; cam.py = cam.y;
 show('title');
 requestAnimationFrame(frame);

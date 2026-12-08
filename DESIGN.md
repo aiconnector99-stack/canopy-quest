@@ -121,7 +121,7 @@ Each world ends with a gentle "guardian" challenge level (a chase or puzzle, not
 ## 10. Build order
 
 1. **v0.1 — Feel test:** one level in the browser: run, jump, vines, a few hazards, checkpoints. Tune until it feels great.
-2. **v0.2 — World 1:** 5 levels, collectibles, stars, title and world map, saving.
+2. **v0.2 — World 1:** 5 levels, collectibles, stars, title and world map, saving. *(Done: 1-1 Emerald Canopy, 1-2 Monkey Grove, 1-3 Mushroom Hollow, 1-4 Jaguar Ridge, 1-5 Sunfall Summit. Every level is checked with a reachability checker that replays jumps, vine swings and mushroom bounces with the real physics.)*
 3. **v0.3 — Android test build:** Capacitor, icon, landscape, touch buttons tuned on a real phone.
 4. **v0.4 — Worlds 2–3:** marsh and gorge mechanics.
 5. **v0.5 — Worlds 4–5:** temple and cave mechanics, guardian levels.
