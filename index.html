@@ -210,7 +210,7 @@
     <button class="btn ghost" id="ctrlBtn" style="height:44px;font-size:15px;background:var(--glass)">Controls: Buttons</button>
   </div>
   <div class="hint" id="controlsHint">← → move · Space jump · jump into vines to swing</div>
-  <div class="version">v0.3.0 · World 1</div>
+  <div class="version">v0.3.1 · World 1</div>
 </div>
 
 <div class="overlay" id="pause">
@@ -780,11 +780,22 @@ function step(dt) {
 
   // Collectibles & objects
   const cx = P.x + P.w / 2, cy = P.y + P.h / 2;
-  for (const f of LV.fruit) if (!f.taken && Math.hypot(cx - f.x, cy - f.y) < 28) {
-    f.taken = true; game.fruit++; Sfx.fruit(); burst(f.x, f.y, '#ffd76a', 8); updateHud();
+  // Generous pickups: anything within PICK_PAD of Juno's body counts, and pickups within MAGNET
+  // drift toward her, so near-misses still collect.
+  const PICK_PAD = 20, MAGNET = 96;
+  const touching = (x, y, pad) => Math.abs(x - cx) < P.w / 2 + pad && Math.abs(y - cy) < P.h / 2 + pad;
+  const pull = (o, dt) => {
+    const dx = cx - o.x, dy = cy - o.y, d = Math.hypot(dx, dy);
+    o.pulled = d > 0.5 && (d < MAGNET || (o.pulled && d < MAGNET * 2));
+    if (o.pulled) { const sp = Math.min(d, (380 + (o.pullT = (o.pullT || 0) + dt) * 1400) * dt); o.x += dx / d * sp; o.y += dy / d * sp; }
+  };
+  for (const f of LV.fruit) if (!f.taken) {
+    if (game.state === 'play') pull(f, dt);
+    if (touching(f.x, f.y, PICK_PAD)) { f.taken = true; game.fruit++; Sfx.fruit(); burst(f.x, f.y, '#ffd76a', 8); updateHud(); }
   }
   LV.stones.forEach(s => {
-    if (!s.taken && Math.hypot(cx - s.x, cy - s.y) < 32) {
+    if (!s.taken && game.state === 'play') pull(s, dt);
+    if (!s.taken && touching(s.x, s.y, PICK_PAD + 6)) {
       s.taken = true; game.stones++; Sfx.stone(); buzz('medium'); burst(s.x, s.y, '#ffd23f', 22);
       toast(`Sun Stone ${game.stones}/3`); updateHud();
     }
@@ -826,7 +837,7 @@ function approach(v, t, d) { return v < t ? Math.min(v + d, t) : Math.max(v - d,
 
 function tryGrabVine() {
   if (P.grounded) return;
-  const hx = P.x + P.w / 2, hy = P.y - 2;
+  const hx = P.x + P.w / 2, hy = P.y - 6;
   for (const v of LV.vines) {
     if (P.grabCool > 0 && v === P.lastVine) continue;
     const tx = v.ax + Math.sin(v.theta) * v.len, ty = v.ay + Math.cos(v.theta) * v.len;
@@ -872,7 +883,7 @@ function stepVine(dt, dir, vdir) {
   if (Math.abs(P.theta) > PHYS.vineMaxAngle) { P.theta = Math.sign(P.theta) * PHYS.vineMaxAngle; P.omega *= -0.2; }
   const v = P.vine; v.theta = P.theta; v.omega = P.omega * P.r / v.len;
   const hx = v.ax + Math.sin(P.theta) * P.r, hy = v.ay + Math.cos(P.theta) * P.r;
-  P.x = hx - P.w / 2; P.y = hy + 6;
+  P.x = hx - P.w / 2; P.y = hy - (P.h + JUNO_HAND_Y * JUNO_SCALE);
   if (Math.abs(P.omega) > 0.2) P.face = P.omega > 0 ? 1 : -1;
   if (dir) P.face = dir;
   if (P.buffer > 0) {
@@ -1374,13 +1385,13 @@ function drawVine(v) {
 function drawFruit(f) {
   // Reward: a golden glowberry.
   const bob = Math.sin(clock * 3 + f.ph) * 3, y = f.y + bob;
-  glow(f.x, y, 28, GOLD, 0.38 + 0.1 * Math.sin(clock * 4 + f.ph));
-  const g = ctx.createRadialGradient(f.x - 3, y - 4, 1, f.x, y, 11);
+  glow(f.x, y, 22, GOLD, 0.38 + 0.1 * Math.sin(clock * 4 + f.ph));
+  const g = ctx.createRadialGradient(f.x - 2.5, y - 3, 1, f.x, y, 9);
   g.addColorStop(0, '#fff6c8'); g.addColorStop(0.55, '#ffcf3f'); g.addColorStop(1, '#df9512');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, y, 10, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#9ad86e'; ctx.beginPath(); ctx.ellipse(f.x + 5, y - 10, 6, 3, -0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, y, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#9ad86e'; ctx.beginPath(); ctx.ellipse(f.x + 4, y - 8, 5, 2.5, -0.5, 0, Math.PI * 2); ctx.fill();
   const tw = Math.sin(clock * 3.3 + f.ph * 2);
-  if (tw > 0.7) sparkle(f.x - 8, y - 8, (tw - 0.7) * 20);
+  if (tw > 0.7) sparkle(f.x - 7, y - 7, (tw - 0.7) * 17);
 }
 function sparkle(x, y, r) {
   ctx.fillStyle = 'rgba(255,255,240,0.95)'; ctx.beginPath();
@@ -1594,7 +1605,8 @@ function drawPlant(p) {
 }
 
 // Juno, rugged explorer. Drawn facing right with feet at (0, 0), in a 52-unit-tall frame scaled to fit.
-const JUNO_SCALE = 0.9, JUNO_HAND_Y = -51; // hands-up reach, in frame units
+const JUNO_SCALE = 1.0, JUNO_HAND_Y = -51; // hands-up reach, in frame units
+// On a vine, the hands sit JUNO_HAND_Y * JUNO_SCALE above the feet: P.y = hand - (P.h + JUNO_HAND_Y * JUNO_SCALE).
 const JC = {
   skin: '#d29a6e', skinB: '#a8744c', shade: '#b27c54', hair: '#24160d',
   shirt: '#cbb68c', shirtB: '#a8946a', vest: '#6a4327', vestD: '#4e2f1a', stitch: '#8c623d',

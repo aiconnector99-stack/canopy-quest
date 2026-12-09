@@ -13,7 +13,10 @@ window.analyze = function (def, opts = {}) {
   const add = (col, r) => { const k = col + ',' + r; if (!seen.has(k) && standable(col, r)) { seen.add(k); queue.push([col, r]); } };
   const sc = Math.floor(LV.start.x / T), sr = Math.floor(LV.start.y / T) - 1;
   add(sc, sr);
+  // Pickups drift toward Juno (magnet), so remember where they started.
+  const home = [...LV.fruit, ...LV.stones].map(o => [o, o.x, o.y]);
   const resetWorld = () => {
+    for (const [o, x, y] of home) { o.x = x; o.y = y; o.pulled = false; o.pullT = 0; }
     for (const v of LV.vines) { v.theta = 0; v.omega = 0; }
     for (const f of LV.fruit) f.taken = false; for (const s of LV.stones) s.taken = false; for (const k of LV.checkpoints) k.active = false;
     c.nuts.length = 0; c.knives.length = 0;

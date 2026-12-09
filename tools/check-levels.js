@@ -7,6 +7,8 @@ const path = require('path');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.join(__dirname, '..', 'index.html') + '');
   await p.addScriptTag({ path: path.join(__dirname, 'reachability.js') });
+  // Mute: thousands of simulated pickups would otherwise each build WebAudio nodes.
+  await p.evaluate(() => { const o = document.getElementById('optSound'); o.checked = false; o.dispatchEvent(new Event('change')); });
   await p.evaluate(() => document.getElementById('pause').classList.add('show'));
   const n = await p.evaluate(() => window.__cq.LEVELS.length);
   const which = process.argv[2] === undefined || process.argv[2] === 'all' ? [...Array(n).keys()] : [Number(process.argv[2])];
